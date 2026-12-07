@@ -10,7 +10,7 @@
   "description": "deez_ - Modern retro terminal client (TUI) for Deezer Desktop",
   "repository": {
     "type": "git",
-    "url": "https://github.com/louislefo/deez.git"
+    "url": "git+https://github.com/louislefo/deez.git"
   },
   "homepage": "https://github.com/louislefo/deez#readme",
   "keywords": [
@@ -27,7 +27,7 @@
     "node": ">=18.0.0"
   },
   "bin": {
-    "deez": "./bin/deez.mjs"
+    "deez": "bin/deez.js"
   },
   "files": [
     "assets/",
@@ -37,9 +37,9 @@
     "LICENSE"
   ],
   "scripts": {
-    "start": "node bin/deez.mjs",
-    "setup": "node bin/deez.mjs setup",
-    "restore": "node bin/deez.mjs restore",
+    "start": "node bin/deez.js",
+    "setup": "node bin/deez.js setup",
+    "restore": "node bin/deez.js restore",
     "check": "node scripts/check.mjs"
   },
   "dependencies": {

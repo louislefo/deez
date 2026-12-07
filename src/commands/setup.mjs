@@ -6,7 +6,7 @@ import { restoreDeezerDesktop } from '../bridge/restore.mjs';
 
 function createWindowsShortcuts() {
   if (process.platform !== 'win32') return;
-  const binScript = path.join(PROJECT_ROOT, 'bin', 'deez.mjs');
+  const binScript = path.join(PROJECT_ROOT, 'bin', 'deez.js');
   const psScript = `
     $wt = (Get-Command wt.exe -ErrorAction SilentlyContinue).Source;
     $nodeExe = ${JSON.stringify(process.execPath)};

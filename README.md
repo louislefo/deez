@@ -131,7 +131,7 @@ deez
 deez/
 ├── assets/                  # Pixel-art logo (.png, .jpg, .ico) & README preview
 ├── bin/
-│   └── deez.mjs             # CLI entry point
+│   └── deez.js              # CLI entry point
 ├── src/
 │   ├── config/              # Constants & universal Deezer path discovery
 │   ├── api/                 # Local bridge client & public Deezer API
