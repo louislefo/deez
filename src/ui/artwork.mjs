@@ -118,7 +118,7 @@ function encodeSixelFromRgba(data, srcW, srcH, targetW, targetH) {
 }
 
 let defaultLogoGraphic = null;
-function getDefaultLogoGraphic() {
+export function getDefaultLogoGraphic() {
   if (defaultLogoGraphic !== null) return defaultLogoGraphic;
   try {
     if (IMAGE_PROTOCOL === 'iterm2' && fs.existsSync(DEFAULT_LOGO_PNG)) {

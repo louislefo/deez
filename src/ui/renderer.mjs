@@ -18,14 +18,90 @@ import {
   COVER_ROWS,
   makeBlankCoverLines,
   makePlaceholderCover,
+  getDefaultLogoGraphic,
   getCoverGraphicForNowPlaying
 } from './artwork.mjs';
+
+const SPINNER_FRAMES = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏'];
+
+function renderSplashScreen(state, cols, rows) {
+  const inner = Math.max(10, cols - 4);
+  const logoGraphic = getDefaultLogoGraphic();
+  const hasGraphic = Boolean(logoGraphic && cols >= COVER_COLS + 8 && rows >= COVER_ROWS + 10);
+
+  const p1 = '\x1b[38;2;204;118;255m';
+  const p2 = '\x1b[38;2;168;56;255m';
+  const p3 = '\x1b[38;2;136;28;235m';
+  const p4 = '\x1b[38;2;218;88;255m';
+  const word1 = `${p1}█▀▄ ${p2}█▀▀ ${p2}█▀▀ ${p4}▀▀█    ${C.reset}`;
+  const word2 = `${p2}█▄▀ ${p3}██▄ ${p3}██▄ ${p2}█▄▄ ${p1}▄▄▄${C.reset}`;
+
+  const spinChar = SPINNER_FRAMES[(state.spinTick || 0) % SPINNER_FRAMES.length];
+  const statusLine = `${C.accent}${C.bold}${spinChar}${C.reset}  ${C.white}Connecting to Deezer...${C.reset}`;
+  const hintLine = `${C.darkMuted}Starting background audio engine  |  Press q to quit${C.reset}`;
+
+  const centerIn = (str) => {
+    const len = visibleLen(str);
+    const padL = Math.max(0, Math.floor((inner - len) / 2));
+    return ' '.repeat(padL) + str;
+  };
+
+  const blockHeight = (hasGraphic ? COVER_ROWS + 1 : 0) + 5;
+  const bodyRows = Math.max(6, rows - 2);
+  const topPad = Math.max(1, Math.floor((bodyRows - blockHeight) / 2));
+
+  const lines = [];
+  lines.push(makeBoxTop(cols, '', C.borderHi));
+
+  let logoStartRow = -1;
+  for (let i = 0; i < topPad; i++) {
+    lines.push(makeBoxLine(cols, '', C.borderHi));
+  }
+
+  if (hasGraphic) {
+    logoStartRow = lines.length + 1; // 1-based terminal row
+    for (let i = 0; i < COVER_ROWS; i++) {
+      lines.push(makeBoxLine(cols, '', C.borderHi));
+    }
+    lines.push(makeBoxLine(cols, '', C.borderHi));
+  }
+
+  lines.push(makeBoxLine(cols, centerIn(word1), C.borderHi));
+  lines.push(makeBoxLine(cols, centerIn(word2), C.borderHi));
+  lines.push(makeBoxLine(cols, '', C.borderHi));
+  lines.push(makeBoxLine(cols, centerIn(statusLine), C.borderHi));
+  lines.push(makeBoxLine(cols, centerIn(hintLine), C.borderHi));
+
+  while (lines.length < rows - 1) {
+    lines.push(makeBoxLine(cols, '', C.borderHi));
+  }
+  lines.push(makeBoxBottom(cols, C.borderHi));
+
+  let frame = C.syncStart + C.wrapOff;
+  const maxRows = Math.min(rows, lines.length);
+  for (let r = 0; r < maxRows; r++) {
+    frame += `\x1b[${r + 1};1H${lines[r]}\x1b[K`;
+  }
+
+  if (hasGraphic && logoStartRow > 0) {
+    const logoCol = Math.max(3, Math.floor((cols - COVER_COLS) / 2) + 1);
+    frame += `\x1b[${logoStartRow};${logoCol}H${logoGraphic}`;
+  }
+
+  frame += C.wrapOn + C.syncEnd;
+  process.stdout.write(frame);
+}
 
 export function renderFrame(state, onCoverLoaded) {
   const rawCols = process.stdout.columns || 110;
   const rawRows = process.stdout.rows || 32;
   const cols = Math.max(40, rawCols);
   const rows = Math.max(15, rawRows);
+
+  if (!state.bridgeOnline) {
+    renderSplashScreen(state, cols, rows);
+    return;
+  }
 
   const useSidebar = cols >= 96 && rows >= 20;
   const compactNowPlaying = rows < 24 || cols < 76;

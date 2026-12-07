@@ -26,6 +26,7 @@ export async function runTui() {
     latestStatus: null,
     bridgeOnline: false,
     eqTick: 0,
+    spinTick: 0,
     focusArea: 'main',
     activeView: 'search',
     inputMode: 'normal',
@@ -91,9 +92,14 @@ export async function runTui() {
 
   async function poll() {
     state.eqTick++;
+    const wasOnline = state.bridgeOnline;
     try {
       state.latestStatus = await bridgeRequest('GET', '/status', null, 2000);
       state.bridgeOnline = Boolean(state.latestStatus && state.latestStatus.ok);
+      if (state.bridgeOnline && !wasOnline) {
+        // Effacer proprement le logo SIXEL du splash avant d'afficher le dashboard
+        process.stdout.write(C.clearScreen);
+      }
       if (state.bridgeOnline && !state.playlistsLoaded) {
         loadUserPlaylists().then(render);
       }
@@ -320,6 +326,7 @@ export async function runTui() {
     if (isShuttingDown) return;
     isShuttingDown = true;
     clearInterval(timer);
+    clearInterval(spinnerTimer);
     restoreTerminal();
     try { await bridgeRequest('POST', '/quit', {}, 1200); } catch {}
     stopDeezerProcessSync();
@@ -469,6 +476,14 @@ export async function runTui() {
       }
     }
   });
+
+  render();
+  const spinnerTimer = setInterval(() => {
+    if (!state.bridgeOnline) {
+      state.spinTick++;
+      render();
+    }
+  }, 120);
 
   await poll();
   const timer = setInterval(poll, 750);
