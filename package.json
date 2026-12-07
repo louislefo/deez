@@ -1,16 +1,38 @@
 {
   "name": "deez",
   "version": "1.0.0",
-  "private": true,
+  "private": false,
+  "license": "MIT",
   "type": "module",
   "description": "deez_ - Modern retro terminal client (TUI) for Deezer Desktop",
+  "keywords": [
+    "deezer",
+    "cli",
+    "tui",
+    "terminal",
+    "music",
+    "sixel",
+    "player",
+    "retro"
+  ],
+  "engines": {
+    "node": ">=18.0.0"
+  },
   "bin": {
     "deez": "./bin/deez.mjs"
   },
+  "files": [
+    "assets/",
+    "bin/",
+    "src/",
+    "README.md",
+    "LICENSE"
+  ],
   "scripts": {
     "start": "node bin/deez.mjs",
     "setup": "node bin/deez.mjs setup",
-    "restore": "node bin/deez.mjs restore"
+    "restore": "node bin/deez.mjs restore",
+    "check": "node --check bin/deez.mjs"
   },
   "dependencies": {
     "jpeg-js": "^0.4.4"
