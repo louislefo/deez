@@ -653,6 +653,8 @@ async function runTui() {
   let mainSelected = 0;
   let mainScroll = 0;
   let mainNextUrl = null;
+  let mainBridgeMoreId = null; // ID de playlist/loved pour scroll progressif via le pont local
+  let mainSeenKeys = new Set();
   let mainTotalCount = null;
   let mainLoadingMore = false;
 
@@ -846,8 +848,9 @@ async function runTui() {
       const prompt = `${C.accent}${C.bold}SEARCH > ${C.white}${truncate(searchQuery, Math.max(8, mainInner - 28))}${C.accent}_${C.reset}  ${C.muted}(Enter | Esc)${C.reset}`;
       rightLines.push(makeBoxLine(mainW, prompt, mainBorder));
     } else {
+      const totalSuffix = mainTotalCount ? `/${mainTotalCount}` : `/${mainItems.length}${(mainNextUrl || mainBridgeMoreId) ? '+' : ''}`;
       const countInfo = mainItems.length > 0
-        ? `${mainSelected + 1}/${mainItems.length}${mainNextUrl ? '+' : ''}${mainLoadingMore ? ' (...)' : ''}`
+        ? `${mainSelected + 1}${totalSuffix}${mainLoadingMore ? ' (loading...)' : ''}`
         : '0';
       const infoBar = mainItems.length > 0
         ? `${C.muted}${searchQuery ? 'Query: ' + C.white + truncate(searchQuery, 20) + C.muted + ' | ' : ''}Items: ${C.accent}${countInfo}${C.muted}  [PgUp/PgDn]  [Tab] Filter  [/] Search${C.reset}`
@@ -992,24 +995,66 @@ async function runTui() {
   }
 
   async function maybeLoadMoreItems() {
-    if (!mainNextUrl || mainLoadingMore) return;
-    if (mainSelected < mainItems.length - 8) return;
-    mainLoadingMore = true;
-    render();
-    try {
-      const page = await fetchDeezerPage(mainNextUrl);
-      if (page.items.length > 0) {
-        mainItems.push(...page.items);
-        mainNextUrl = page.next;
-        feedback = `${mainItems.length} items loaded${mainNextUrl ? ' (scroll down for more)' : ' (all loaded)'}`;
-      } else {
-        mainNextUrl = null;
-      }
-    } catch {
-      mainNextUrl = null;
-    } finally {
-      mainLoadingMore = false;
+    if (mainLoadingMore) return;
+    if (mainSelected < mainItems.length - 6) return;
+
+    // 1. Pagination via API publique (recherche, playlists publiques, albums)
+    if (mainNextUrl) {
+      mainLoadingMore = true;
       render();
+      try {
+        const page = await fetchDeezerPage(mainNextUrl);
+        if (page.items.length > 0) {
+          mainItems.push(...page.items);
+          mainNextUrl = page.next;
+          feedback = `${mainItems.length}${mainTotalCount ? '/' + mainTotalCount : ''} items loaded`;
+        } else {
+          mainNextUrl = null;
+        }
+      } catch {
+        mainNextUrl = null;
+      } finally {
+        mainLoadingMore = false;
+        render();
+      }
+      return;
+    }
+
+    // 2. Pagination progressive via scroll Deezer Desktop (Favorites & playlists privees)
+    if (mainBridgeMoreId) {
+      if (mainTotalCount && mainItems.length >= mainTotalCount) {
+        mainBridgeMoreId = null;
+        return;
+      }
+      mainLoadingMore = true;
+      render();
+      try {
+        const res = await bridgeRequest('GET', `/playlist-tracks?id=${encodeURIComponent(mainBridgeMoreId)}&more=1`);
+        if (res && res.ok && Array.isArray(res.tracks)) {
+          if (typeof res.total === 'number') mainTotalCount = res.total;
+          let added = 0;
+          for (const t of res.tracks) {
+            const k = `${(t.title || '').toLowerCase().trim()}|${(t.artist?.name || '').toLowerCase().trim()}`;
+            if (!mainSeenKeys.has(k)) {
+              mainSeenKeys.add(k);
+              mainItems.push(t);
+              added++;
+            }
+          }
+          if (added === 0 && !res.hasMore) {
+            mainBridgeMoreId = null;
+          } else {
+            feedback = `Loaded ${mainItems.length}${mainTotalCount ? ' / ' + mainTotalCount : ''} tracks (scroll down for more)`;
+          }
+        } else {
+          mainBridgeMoreId = null;
+        }
+      } catch {
+        mainBridgeMoreId = null;
+      } finally {
+        mainLoadingMore = false;
+        render();
+      }
     }
   }
 
@@ -1017,6 +1062,8 @@ async function runTui() {
     const typeObj = SEARCH_TYPES[searchTypeIdx];
     activeView = 'search';
     focusArea = 'main';
+    mainBridgeMoreId = null;
+    mainSeenKeys = new Set();
     feedback = `Searching ${typeObj.label.toLowerCase()} for "${q}"...`;
     render();
     try {
@@ -1044,6 +1091,8 @@ async function runTui() {
     focusArea = 'main';
     activePlaylistId = pl.id;
     mainNextUrl = null;
+    mainBridgeMoreId = null;
+    mainSeenKeys = new Set();
     mainTotalCount = null;
     mainTitle = `PLAYLIST: ${(pl.title || '').toUpperCase()}`;
     feedback = `Loading tracks from "${pl.title}"...`;
@@ -1059,7 +1108,7 @@ async function runTui() {
           mainTotalCount = page.total;
           mainSelected = 0;
           mainScroll = 0;
-          feedback = `${page.items.length}${page.next ? '+' : ''} tracks in "${pl.title}" - Enter to play, Shift+P to play all`;
+          feedback = `${page.items.length}${page.total ? ' / ' + page.total : (page.next ? '+' : '')} tracks in "${pl.title}" - Enter to play`;
           render();
           return;
         }
@@ -1070,11 +1119,19 @@ async function runTui() {
       const res = await bridgeRequest('GET', `/playlist-tracks?id=${encodeURIComponent(pl.id)}`);
       if (res && res.ok && Array.isArray(res.tracks) && res.tracks.length > 0) {
         mainKind = 'track';
-        mainItems = res.tracks;
-        mainNextUrl = null;
+        mainItems = [];
+        for (const t of res.tracks) {
+          const k = `${(t.title || '').toLowerCase().trim()}|${(t.artist?.name || '').toLowerCase().trim()}`;
+          if (!mainSeenKeys.has(k)) {
+            mainSeenKeys.add(k);
+            mainItems.push(t);
+          }
+        }
+        mainTotalCount = typeof res.total === 'number' ? res.total : null;
+        mainBridgeMoreId = (res.hasMore || (mainTotalCount && mainItems.length < mainTotalCount)) ? pl.id : null;
         mainSelected = 0;
         mainScroll = 0;
-        feedback = `${res.tracks.length} tracks loaded from "${pl.title}" - Enter to play`;
+        feedback = `Loaded ${mainItems.length}${mainTotalCount ? ' / ' + mainTotalCount : ''} tracks from "${pl.title}" - scroll down to load more`;
         render();
         return;
       }
@@ -1105,8 +1162,15 @@ async function runTui() {
             rowIndex: item.rowIndex,
             title: item.title
           });
+          // Fallback si la ligne n'est plus dans le viewport virtualise de Deezer
+          if (!res || !res.ok || res.method === 'row-not-found') {
+            const matches = await searchDeezer('track', `${item.title} ${item.artist?.name || ''}`);
+            if (matches && matches[0]?.id) {
+              res = await bridgeRequest('POST', '/play-track', { trackId: matches[0].id, title: item.title });
+            }
+          }
         }
-        feedback = res.ok ? `Now playing: ${item.title} - ${item.artist?.name || ''}` : `Error: ${res.error || 'failed'}`;
+        feedback = res && res.ok ? `Now playing: ${item.title} - ${item.artist?.name || ''}` : `Error: ${res?.error || 'failed'}`;
       } catch {
         feedback = 'Deezer unreachable.';
       }

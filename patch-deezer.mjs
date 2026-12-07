@@ -311,13 +311,110 @@ const LOADER_CODE = `
           const qStr = (req.url || "").split("?")[1] || "";
           const params = new URLSearchParams(qStr);
           const plId = String(params.get("id") || "").trim();
+          const loadMore = params.get("more") === "1";
           if (!plId) return sendJson(res, 400, { ok: false, error: "Missing id" });
           const uid = bridgeState.userId || "me";
           const hashTarget = plId === "loved" ? "#/profile/" + uid + "/loved" : "#/playlist/" + plId.replace(/[^0-9]/g, "");
-          log("CLI playlist-tracks -> " + hashTarget);
-          const tracks = await activeDeezerContents.executeJavaScript(\`
+          log("CLI playlist-tracks -> " + hashTarget + (loadMore ? " (more)" : " (init)"));
+          const result = await activeDeezerContents.executeJavaScript(\`
             new Promise(function(resolve){
               try {
+                var isMore = \${JSON.stringify(loadMore)};
+                var findScroller = function() {
+                  var cands = [
+                    document.querySelector("#page_content"),
+                    document.querySelector("main"),
+                    document.scrollingElement,
+                    document.documentElement
+                  ];
+                  for (var s = 0; s < cands.length; s++) {
+                    var el = cands[s];
+                    if (el && el.scrollHeight > el.clientHeight + 40) return el;
+                  }
+                  return document.scrollingElement || document.documentElement;
+                };
+
+                var extractTotal = function(root) {
+                  try {
+                    var txt = (root ? root.textContent : "").slice(0, 1200).toLowerCase();
+                    var words = [" titres", " titre", " tracks", " track", " chansons", " songs"];
+                    for (var w = 0; w < words.length; w++) {
+                      var idx = txt.indexOf(words[w]);
+                      if (idx > 0) {
+                        var left = txt.slice(Math.max(0, idx - 12), idx).trim();
+                        var numStr = "";
+                        for (var k = left.length - 1; k >= 0; k--) {
+                          var c = left[k];
+                          if (c >= "0" && c <= "9") numStr = c + numStr;
+                          else if (c === " " || c === "," || c === "." || c === String.fromCharCode(160) || c === String.fromCharCode(8239)) continue;
+                          else break;
+                        }
+                        var parsed = parseInt(numStr, 10);
+                        if (!isNaN(parsed) && parsed > 0) return parsed;
+                      }
+                    }
+                  } catch {}
+                  return null;
+                };
+
+                var extractRows = function(root) {
+                  var rows = root ? Array.from(root.querySelectorAll('[data-testid="track_row"], [role="row"]')).filter(function(r){
+                    if (r.closest('#page_player, [data-testid="player"], footer, #cux-drawer')) return false;
+                    return Boolean(r.querySelector('[data-testid="title"], a[href*="/track/"], a[href*="/album/"], span[itemprop="name"]'));
+                  }) : [];
+                  var out = [];
+                  for (var i = 0; i < rows.length; i++) {
+                    var row = rows[i];
+                    var titleEl = row.querySelector('[data-testid="title"]') || row.querySelector('a[href*="/track/"]') || row.querySelector('span[itemprop="name"]');
+                    var artistEl = row.querySelector('[data-testid="artist"]') || row.querySelector('a[href*="/artist/"]');
+                    var albumEl = row.querySelector('[data-testid="album"]') || row.querySelector('a[href*="/album/"]');
+                    var durEl = row.querySelector('[data-testid="duration"]');
+                    var titleTxt = titleEl ? (titleEl.textContent || "").trim() : "";
+                    if (!titleTxt) continue;
+                    var trackId = null;
+                    var tLink = row.querySelector('a[href*="/track/"]');
+                    if (tLink) {
+                      var h = tLink.getAttribute("href") || "";
+                      var ti = h.indexOf("/track/");
+                      if (ti !== -1) {
+                        var rest = h.slice(ti + 7);
+                        var digits = "";
+                        for (var k = 0; k < rest.length; k++) {
+                          if (rest[k] >= "0" && rest[k] <= "9") digits += rest[k];
+                          else break;
+                        }
+                        if (digits) trackId = digits;
+                      }
+                    }
+                    out.push({
+                      id: trackId,
+                      rowIndex: i,
+                      title: titleTxt,
+                      artist: { name: artistEl ? (artistEl.textContent || "").trim() : "" },
+                      album: { title: albumEl ? (albumEl.textContent || "").trim() : "" },
+                      durationText: durEl ? (durEl.textContent || "").trim() : ""
+                    });
+                  }
+                  return out;
+                };
+
+                if (isMore) {
+                  var sc = findScroller();
+                  var prevTop = sc ? sc.scrollTop : window.scrollY;
+                  if (sc && sc !== document.documentElement && sc !== document.scrollingElement) {
+                    sc.scrollTop = prevTop + 850;
+                  } else {
+                    window.scrollBy(0, 850);
+                  }
+                  setTimeout(function(){
+                    var root = document.querySelector("#page_content") || document.querySelector("main") || document.body;
+                    var list = extractRows(root);
+                    var newTop = sc ? sc.scrollTop : window.scrollY;
+                    resolve({ total: extractTotal(root), tracks: list, scrolled: newTop > prevTop + 5 });
+                  }, 380);
+                  return;
+                }
+
                 if (\${JSON.stringify(plId)} === "loved") {
                   var lovedLink = document.querySelector('a[href*="/loved"]');
                   if (lovedLink) lovedLink.click();
@@ -327,56 +424,26 @@ const LOADER_CODE = `
                   if (plLink) plLink.click();
                   else if (window.location.hash !== \${JSON.stringify(hashTarget)}) window.location.hash = \${JSON.stringify(hashTarget)};
                 }
+
                 var tries = 0;
                 var timer = setInterval(function(){
                   tries++;
                   var root = document.querySelector("#page_content") || document.querySelector("main") || document.body;
-                  var rows = root ? Array.from(root.querySelectorAll('[data-testid="track_row"], [role="row"]')).filter(function(r){
-                    if (r.closest('#page_player, [data-testid="player"], footer, #cux-drawer')) return false;
-                    return Boolean(r.querySelector('[data-testid="title"], a[href*="/track/"], a[href*="/album/"], span[itemprop="name"]'));
-                  }) : [];
-                  if (rows.length > 0 || tries >= 18) {
+                  var list = extractRows(root);
+                  if (list.length > 0 || tries >= 18) {
                     clearInterval(timer);
-                    var out = [];
-                    for (var i = 0; i < rows.length && out.length < 60; i++) {
-                      var row = rows[i];
-                      var titleEl = row.querySelector('[data-testid="title"]') || row.querySelector('a[href*="/track/"]') || row.querySelector('span[itemprop="name"]');
-                      var artistEl = row.querySelector('[data-testid="artist"]') || row.querySelector('a[href*="/artist/"]');
-                      var albumEl = row.querySelector('[data-testid="album"]') || row.querySelector('a[href*="/album/"]');
-                      var durEl = row.querySelector('[data-testid="duration"]');
-                      var titleTxt = titleEl ? (titleEl.textContent || "").trim() : "";
-                      if (!titleTxt) continue;
-                      var trackId = null;
-                      var tLink = row.querySelector('a[href*="/track/"]');
-                      if (tLink) {
-                        var h = tLink.getAttribute("href") || "";
-                        var ti = h.indexOf("/track/");
-                        if (ti !== -1) {
-                          var rest = h.slice(ti + 7);
-                          var digits = "";
-                          for (var k = 0; k < rest.length; k++) {
-                            if (rest[k] >= "0" && rest[k] <= "9") digits += rest[k];
-                            else break;
-                          }
-                          if (digits) trackId = digits;
-                        }
-                      }
-                      out.push({
-                        id: trackId,
-                        rowIndex: i,
-                        title: titleTxt,
-                        artist: { name: artistEl ? (artistEl.textContent || "").trim() : "" },
-                        album: { title: albumEl ? (albumEl.textContent || "").trim() : "" },
-                        durationText: durEl ? (durEl.textContent || "").trim() : ""
-                      });
-                    }
-                    resolve(out);
+                    var sc0 = findScroller();
+                    if (sc0) sc0.scrollTop = 0;
+                    resolve({ total: extractTotal(root), tracks: list, scrolled: true });
                   }
                 }, 180);
-              } catch (e) { resolve([]); }
+              } catch (e) { resolve({ total: null, tracks: [], scrolled: false }); }
             });
           \`, true);
-          return sendJson(res, 200, { ok: true, playlistId: plId, tracks: Array.isArray(tracks) ? tracks : [] });
+          const tracks = (result && Array.isArray(result.tracks)) ? result.tracks : [];
+          const total = (result && typeof result.total === "number") ? result.total : null;
+          const hasMore = total ? tracks.length < total : Boolean(result && result.scrolled && tracks.length > 0);
+          return sendJson(res, 200, { ok: true, playlistId: plId, total, hasMore, tracks });
         }
 
         if (req.method === "POST" && urlPath === "/play-row") {
