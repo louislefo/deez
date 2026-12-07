@@ -31,7 +31,7 @@ Modern retro terminal client (**TUI**) for **Deezer Desktop**.
 git clone <your-repo-url> deez
 cd deez
 npm install
-npm link
+npm install -g .
 deez setup
 ```
 
