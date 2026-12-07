@@ -1,6 +1,9 @@
 # Dependencies
 node_modules/
 
+# Local archive (not tracked in git)
+_save_desktop_themes/
+
 # Build output
 dist/
 

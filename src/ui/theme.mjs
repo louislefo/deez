@@ -1,0 +1,35 @@
+// 24-bit TrueColor ANSI palette (Modern + Retro)
+export const C = {
+  reset: '\x1b[0m',
+  bold: '\x1b[1m',
+  dim: '\x1b[2m',
+  border: '\x1b[38;2;74;110;96m',
+  borderHi: '\x1b[38;2;92;204;156m',
+  accent: '\x1b[38;2;50;255;154m',
+  accentSoft: '\x1b[38;2;130;245;190m',
+  cyan: '\x1b[38;2;78;220;255m',
+  amber: '\x1b[38;2;255;194;66m',
+  purple: '\x1b[38;2;168;56;255m',
+  magenta: '\x1b[38;2;218;122;255m',
+  red: '\x1b[38;2;255;98;108m',
+  white: '\x1b[38;2;244;247;250m',
+  muted: '\x1b[38;2;124;138;152m',
+  darkMuted: '\x1b[38;2;74;84;94m',
+  trackEmpty: '\x1b[38;2;46;58;64m',
+  selBg: '\x1b[48;2;20;62;44m',
+  selSidebarBg: '\x1b[48;2;24;48;62m',
+  pillPlayBg: '\x1b[48;2;18;84;48m',
+  pillPauseBg: '\x1b[48;2;86;62;16m',
+  tabActiveBg: '\x1b[48;2;32;96;66m',
+
+  // Terminal control sequences
+  altScreenOn: '\x1b[?1049h',
+  altScreenOff: '\x1b[?1049l',
+  syncStart: '\x1b[?2026h',
+  syncEnd: '\x1b[?2026l',
+  wrapOff: '\x1b[?7l',
+  wrapOn: '\x1b[?7h',
+  hideCursor: '\x1b[?25l',
+  showCursor: '\x1b[?25h',
+  clearScreen: '\x1b[2J\x1b[H'
+};

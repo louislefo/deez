@@ -4,33 +4,42 @@
 
 # deez_
 
-Modern retro terminal client (**TUI**) and custom UI/UX theme engine for **Deezer Desktop** on Windows.
+Modern retro terminal client (**TUI**) for **Deezer Desktop**.
+
+`deez_` runs entirely in your terminal while using your installed **Deezer Desktop** app silently in the background as the official audio engine (full tracks, HiFi/FLAC, your account, playlists, Favorites, and Flow).
 
 ## Features
 
-- **Adaptive Full-Screen Terminal UI (`deez`)**:
-  - Responsive 2-column dashboard (*My Playlists* sidebar + *Now Playing* hero card & tracklist).
-  - High-resolution cover art right in the terminal (**SIXEL** on Windows Terminal, **OSC 1337** on VS Code) with the `deez_` logo as default artwork.
-  - Animated retro spectrum equalizer and real-time progress bar.
-  - Multi-filter search (**Tracks**, **Albums**, **Artists**, **Playlists**) with drill-down into albums, artist top tracks, and playlists.
-  - Progressive infinite pagination (loads more items automatically as you scroll).
-  - Full access to your personal playlists and **Favorites** via the local bridge.
-  - Auto-starts Deezer Desktop silently in the background and cleanly stops playback and exits Deezer when you close the terminal.
-- **Custom Themes for Deezer Desktop (`src/`)**:
-  - Native menu `≡ Deezer > Themes`: **Normal** (100% stock), **Hyper Light** (minimalist), **Terminal** (CLI/TUI), plus a live customizer drawer (`Alt + C`).
+- **Full-Screen Adaptive TUI (`deez`)**:
+  - Locked Alternate Screen Buffer (`\x1b[?1049h`) with synchronized rendering (zero flicker, zero scrollback artifacts, adapts to any terminal size).
+  - 2-column layout (*My Playlists* sidebar + *Now Playing* hero card & tracklist).
+  - High-resolution inline cover art (**SIXEL** on Windows Terminal, **OSC 1337** on VS Code) with the `deez_` logo as default artwork.
+  - Animated retro equalizer and real-time progress bar.
+  - Multi-filter search (**Tracks**, **Albums**, **Artists**, **Playlists**) with drill-down and progressive infinite pagination.
+  - Progressive scroll loading for **Favorites** and personal playlists.
+  - Auto-starts your Deezer Desktop silently in the background and cleanly stops playback and closes Deezer when you quit the terminal.
+
+## Requirements
+
+- **Node.js 18+**
+- **Deezer Desktop** (standalone installer, signed in to your account)
+- **Windows Terminal** (recommended for SIXEL cover art) or VS Code Terminal
 
 ## Installation
 
 ```powershell
+git clone <your-repo-url> deez
+cd deez
 npm install
 npm link
-npm run patch
-npm run build
+deez setup
 ```
+
+`deez setup` automatically locates your Deezer Desktop installation (or set `DEEZ_DEEZER_PATH` for custom paths), backs up `app.asar` to `app.asar.bak`, installs the minimal local bridge (`127.0.0.1:47321`), and creates `deez_` shortcuts on your Desktop and Start Menu.
 
 ## Usage
 
-From any terminal:
+Launch the interactive TUI from any terminal:
 ```powershell
 deez
 ```
@@ -55,16 +64,28 @@ deez search "Daft Punk"
 - `r`: Cycle Repeat (Off / All / One)
 - `f`: Start Flow
 - `/`: Search (`Tab` to switch filter)
-- `1` / `2` or `h` / `l`: Switch between Search and My Playlists
-- `Up` / `Down` / `PgUp` / `PgDn`: Navigate list
+- `1` / `2` or `h` / `l`: Switch focus between Search and My Playlists
+- `Up` / `Down` / `PgUp` / `PgDn`: Navigate list (loads more automatically)
 - `Enter`: Open playlist / album / artist or play selected track
 - `Shift + P`: Play entire selected playlist
 - `w`: Show / hide Deezer Desktop window
 - `q` or `Ctrl + C`: Quit `deez_` and stop Deezer
 
+## Project Structure
+
+```text
+bin/deez.mjs                 # CLI entry point
+src/
+  config/                    # Constants & universal Deezer path discovery
+  api/                       # Local bridge client & public Deezer API
+  bridge/                    # Minimal Deezer Desktop bridge patcher & restore
+  ui/                        # Theme, layout, SIXEL/OSC1337 artwork, renderer, TUI controller
+  commands/                  # One-shot CLI commands & universal setup
+assets/                      # deez_ icon and logo files
+```
+
 ## Restore Stock Deezer
 
-To restore Deezer Desktop to its untouched original state:
 ```powershell
-npm run restore
+deez restore
 ```
