@@ -235,7 +235,7 @@ function bridgeRequest(method, urlPath, payload = null) {
         });
       }
     );
-    req.on('timeout', () => { req.destroy(new Error('Timeout pont Deezer')); });
+    req.on('timeout', () => { req.destroy(new Error('Deezer bridge timeout')); });
     req.on('error', (err) => reject(err));
     if (data) req.write(data);
     req.end();
@@ -318,7 +318,7 @@ function extractNowPlaying(status) {
   const player = status?.player || {};
   const live = status?.live || {};
 
-  const title = live.title || track.title || track.SNG_TITLE || 'Aucun titre en cours';
+  const title = live.title || track.title || track.SNG_TITLE || 'No track playing';
   const artist =
     live.artist ||
     (typeof track.artist === 'string' ? track.artist : track.artist?.name) ||
@@ -505,7 +505,7 @@ function getDefaultLogoGraphic() {
 }
 
 function getCoverGraphicForNowPlaying(status, np, onLoaded) {
-  if (!np || !np.title || np.title === 'Aucun titre en cours') return getDefaultLogoGraphic() || null;
+  if (!np || !np.title || np.title === 'No track playing') return getDefaultLogoGraphic() || null;
 
   const key = `${np.title.toLowerCase().trim()}|${(np.artist || '').toLowerCase().trim()}`;
   let url = coverUrlByTrackKey.get(key) || null;
@@ -555,7 +555,7 @@ async function runOneShot(args) {
     if (cmd !== 'search' && cmd !== 'help' && cmd !== '--help' && cmd !== '-h') {
       const ready = await ensureBridgeReady(12000);
       if (!ready) {
-        console.error('Impossible de demarrer ou joindre Deezer en arriere-plan (127.0.0.1:47321).');
+        console.error('Unable to start or reach Deezer in the background (127.0.0.1:47321).');
         process.exit(1);
       }
     }
@@ -577,46 +577,47 @@ async function runOneShot(args) {
 
     if (controlMap[cmd]) {
       const res = await bridgeRequest('POST', '/control', { action: controlMap[cmd] });
-      console.log(res.ok ? `OK (${controlMap[cmd]})` : `Erreur: ${res.error || 'inconnue'}`);
+      console.log(res.ok ? `OK (${controlMap[cmd]})` : `Error: ${res.error || 'unknown'}`);
       return;
     }
 
     if (cmd === 'flow') {
       const res = await bridgeRequest('POST', '/flow', {});
-      console.log(res.ok ? `Flow lance (${res.method})` : `Erreur: ${res.error || 'inconnue'}`);
+      console.log(res.ok ? `Flow started (${res.method})` : `Error: ${res.error || 'unknown'}`);
       return;
     }
 
     if (cmd === 'playlists') {
       const res = await bridgeRequest('GET', '/playlists');
       (res.playlists || []).forEach((pl, i) => {
-        console.log(`${String(i + 1).padStart(2, ' ')}. [${pl.id}] ${pl.title}`);
+        const label = pl.id === 'loved' ? 'Favorites' : pl.title;
+        console.log(`${String(i + 1).padStart(2, ' ')}. [${pl.id}] ${label}`);
       });
       return;
     }
 
     if (cmd === 'play-id') {
       const id = args[1];
-      if (!id) { console.error('Usage: node cli/deezer-cli.mjs play-id <trackId>'); process.exit(1); }
+      if (!id) { console.error('Usage: deez play-id <trackId>'); process.exit(1); }
       const res = await bridgeRequest('POST', '/play-track', { trackId: id });
-      console.log(res.ok ? `Lecture lancee pour #${id} (${res.method})` : `Erreur: ${res.error || 'inconnue'}`);
+      console.log(res.ok ? `Playing #${id} (${res.method})` : `Error: ${res.error || 'unknown'}`);
       return;
     }
 
     if (cmd === 'search') {
       const q = args.slice(1).join(' ').trim();
-      if (!q) { console.error('Usage: node cli/deezer-cli.mjs search "<requete>"'); process.exit(1); }
+      if (!q) { console.error('Usage: deez search "<query>"'); process.exit(1); }
       const tracks = await searchDeezer('track', q);
-      if (tracks.length === 0) { console.log('Aucun resultat.'); return; }
+      if (tracks.length === 0) { console.log('No results.'); return; }
       tracks.forEach((t, idx) => {
         console.log(`${String(idx + 1).padStart(2, ' ')}. [${t.id}] ${t.title} - ${t.artist?.name || '?'} (${fmtSec(t.duration)})`);
       });
       return;
     }
 
-    console.log('Commandes: (aucune = TUI) | status | toggle | play | pause | next | prev | flow | playlists | search "<q>" | play-id <id>');
+    console.log('Commands: (none = TUI) | status | toggle | play | pause | next | prev | flow | playlists | search "<q>" | play-id <id>');
   } catch (err) {
-    console.error('Erreur:', err.message);
+    console.error('Error:', err.message);
     process.exit(1);
   }
 }
@@ -626,7 +627,7 @@ async function runOneShot(args) {
 // ============================================================================
 async function runTui() {
   if (!process.stdin.isTTY) {
-    console.error('Ce mode necessite un terminal interactif (TTY).');
+    console.error('Interactive TTY required. Try: deez status');
     process.exit(1);
   }
 
@@ -634,36 +635,33 @@ async function runTui() {
   let bridgeOnline = false;
   let eqTick = 0;
 
-  // Etat navigation & vues
   let focusArea = 'main';      // 'sidebar' | 'main'
   let activeView = 'search';   // 'search' | 'playlists'
   let inputMode = 'normal';    // 'normal' | 'search'
 
-  // Etat recherche
   const SEARCH_TYPES = [
-    { id: 'track', label: 'TITRES' },
+    { id: 'track', label: 'TRACKS' },
     { id: 'album', label: 'ALBUMS' },
-    { id: 'artist', label: 'ARTISTES' },
+    { id: 'artist', label: 'ARTISTS' },
     { id: 'playlist', label: 'PLAYLISTS' }
   ];
   let searchTypeIdx = 0;
   let searchQuery = '';
-  let mainItems = [];          // Liste courante affichee dans le panneau principal
-  let mainKind = 'track';      // 'track' | 'album' | 'artist' | 'playlist'
-  let mainTitle = 'RECHERCHE';
+  let mainItems = [];
+  let mainKind = 'track';
+  let mainTitle = 'SEARCH';
   let mainSelected = 0;
   let mainScroll = 0;
-  let mainNextUrl = null;      // URL de pagination suivante (chargement progressif)
+  let mainNextUrl = null;
   let mainTotalCount = null;
   let mainLoadingMore = false;
 
-  // Etat playlists utilisateur
   let userPlaylists = [];
   let playlistsLoaded = false;
   let sidebarSelected = 0;
   let sidebarScroll = 0;
 
-  let feedback = 'Pret. [/] Rechercher  [Tab] Changer filtre/zone  [2] Playlists  [f] Flow';
+  let feedback = 'Ready. [/] Search  [Tab] Filter  [2] Playlists  [f] Flow';
 
   async function loadUserPlaylists() {
     try {
@@ -674,7 +672,9 @@ async function runTui() {
         for (const p of (res.playlists || [])) {
           if (!seen.has(String(p.id))) {
             seen.add(String(p.id));
-            const cleanTitle = String(p.title || '').replace(/par\s+.+$/i, '').trim() || p.title;
+            const cleanTitle = p.id === 'loved'
+              ? 'Favorites'
+              : (String(p.title || '').replace(/par\s+.+$/i, '').trim() || p.title);
             merged.push({ ...p, title: cleanTitle });
           }
         }
@@ -717,11 +717,11 @@ async function runTui() {
       ? `${C.pillPlayBg}${C.accent}${C.bold} ONLINE ${C.reset}`
       : `${C.pillPauseBg}${C.red}${C.bold} CONNECTING ${C.reset}`;
     const viewTabs = [
-      activeView === 'search' ? `${C.tabActiveBg}${C.white}${C.bold} 1:RECHERCHE ${C.reset}` : `${C.muted} 1:RECHERCHE ${C.reset}`,
+      activeView === 'search' ? `${C.tabActiveBg}${C.white}${C.bold} 1:SEARCH ${C.reset}` : `${C.muted} 1:SEARCH ${C.reset}`,
       activeView === 'playlists' ? `${C.tabActiveBg}${C.white}${C.bold} 2:PLAYLISTS ${C.reset}` : `${C.muted} 2:PLAYLISTS ${C.reset}`
     ].join(' ');
     const brand = `${C.purple}${C.bold}deez_${C.reset}  ${statusPill}${cols >= 68 ? '   ' + viewTabs : ''}`;
-    const clock = cols >= 58 ? `${C.muted}${new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}${C.reset}` : '';
+    const clock = cols >= 58 ? `${C.muted}${new Date().toLocaleTimeString('en-US', { hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit' })}${C.reset}` : '';
     const headerInner = cols - 4;
     const topGap = Math.max(1, headerInner - visibleLen(brand) - visibleLen(clock));
     const headerContent = clock ? (brand + ' '.repeat(topGap) + clock) : brand;
@@ -741,8 +741,8 @@ async function runTui() {
     if (useSidebar) {
       const sbBorder = focusArea === 'sidebar' ? C.accent : C.border;
       const sbTitle = focusArea === 'sidebar'
-        ? `${C.accent}${C.bold} MES PLAYLISTS ${C.reset}`
-        : `${C.white}${C.bold} MES PLAYLISTS ${C.reset}`;
+        ? `${C.accent}${C.bold} MY PLAYLISTS ${C.reset}`
+        : `${C.white}${C.bold} MY PLAYLISTS ${C.reset}`;
       leftLines.push(makeBoxTop(sidebarW, sbTitle, sbBorder));
 
       const maxPlRows = Math.max(1, bodyHeight - 4);
@@ -751,7 +751,7 @@ async function runTui() {
 
       for (let i = 0; i < maxPlRows; i++) {
         if (userPlaylists.length === 0) {
-          leftLines.push(makeBoxLine(sidebarW, i === 0 ? `${C.muted}Chargement...${C.reset}` : '', sbBorder));
+          leftLines.push(makeBoxLine(sidebarW, i === 0 ? `${C.muted}Loading...${C.reset}` : '', sbBorder));
           continue;
         }
         const idx = sidebarScroll + i;
@@ -773,7 +773,7 @@ async function runTui() {
       }
 
       leftLines.push(makeBoxSep(sidebarW, sbBorder));
-      leftLines.push(makeBoxLine(sidebarW, `${C.muted}${truncate('[h/l] Zone  [p] Refresh', sideInner)}${C.reset}`, sbBorder));
+      leftLines.push(makeBoxLine(sidebarW, `${C.muted}${truncate('[h/l] Focus  [p] Refresh', sideInner)}${C.reset}`, sbBorder));
       leftLines.push(makeBoxBottom(sidebarW, sbBorder));
     }
 
@@ -805,7 +805,7 @@ async function runTui() {
       const row0Gap = Math.max(1, infoW - visibleLen(row0Left) - visibleLen(pills));
       const row0 = pills ? (row0Left + ' '.repeat(row0Gap) + pills) : row0Left;
       const titleLine = `${C.white}${C.bold}${truncate(np.title, infoW)}${C.reset}`;
-      const artistLine = `${C.cyan}${truncate(np.artist || 'Artiste inconnu', Math.floor(infoW * 0.52))}${C.reset}${np.album && infoW >= 44 ? C.muted + '  //  ' + truncate(np.album, Math.floor(infoW * 0.36)) + C.reset : ''}`;
+      const artistLine = `${C.cyan}${truncate(np.artist || 'Unknown Artist', Math.floor(infoW * 0.52))}${C.reset}${np.album && infoW >= 44 ? C.muted + '  //  ' + truncate(np.album, Math.floor(infoW * 0.36)) + C.reset : ''}`;
       const barW = Math.max(10, infoW - 15);
       const progLine = `${C.white}${fmtSec(np.elapsed)}${C.reset}  ${buildProgressBar(np.elapsed, np.duration, barW)}  ${C.muted}${fmtSec(np.duration)}${C.reset}`;
 
@@ -815,9 +815,9 @@ async function runTui() {
         infoLines.push(row0, `${titleLine}  ${C.muted}- ${C.cyan}${truncate(np.artist || '', 24)}${C.reset}`, progLine);
       }
     } else {
-      infoLines.push(`${C.red}${C.bold}DEMARRAGE DE DEEZER EN ARRIERE-PLAN...${C.reset}`);
-      infoLines.push(`${C.muted}Connexion automatique sur 127.0.0.1:47321${C.reset}`);
-      infoLines.push(`${C.darkMuted}Patiente 2 a 3 secondes...${C.reset}`);
+      infoLines.push(`${C.red}${C.bold}STARTING DEEZER IN BACKGROUND...${C.reset}`);
+      infoLines.push(`${C.muted}Connecting to local bridge 127.0.0.1:47321${C.reset}`);
+      infoLines.push(`${C.darkMuted}Please wait 2 to 3 seconds...${C.reset}`);
     }
 
     for (let i = 0; i < npRows; i++) {
@@ -843,15 +843,15 @@ async function runTui() {
 
     // Ligne barre de recherche / compteur
     if (inputMode === 'search') {
-      const prompt = `${C.accent}${C.bold}SEARCH > ${C.white}${truncate(searchQuery, Math.max(8, mainInner - 28))}${C.accent}_${C.reset}  ${C.muted}(Entree | Echap)${C.reset}`;
+      const prompt = `${C.accent}${C.bold}SEARCH > ${C.white}${truncate(searchQuery, Math.max(8, mainInner - 28))}${C.accent}_${C.reset}  ${C.muted}(Enter | Esc)${C.reset}`;
       rightLines.push(makeBoxLine(mainW, prompt, mainBorder));
     } else {
       const countInfo = mainItems.length > 0
         ? `${mainSelected + 1}/${mainItems.length}${mainNextUrl ? '+' : ''}${mainLoadingMore ? ' (...)' : ''}`
         : '0';
       const infoBar = mainItems.length > 0
-        ? `${C.muted}${searchQuery ? 'Filtre: ' + C.white + truncate(searchQuery, 20) + C.muted + ' | ' : ''}Elements: ${C.accent}${countInfo}${C.muted}  [PgUp/PgDn]  [Tab] Type  [/] Chercher${C.reset}`
-        : `${C.muted}Appuie sur ${C.accent}/${C.muted} pour chercher ou ${C.accent}2${C.muted} pour tes Playlists${C.reset}`;
+        ? `${C.muted}${searchQuery ? 'Query: ' + C.white + truncate(searchQuery, 20) + C.muted + ' | ' : ''}Items: ${C.accent}${countInfo}${C.muted}  [PgUp/PgDn]  [Tab] Filter  [/] Search${C.reset}`
+        : `${C.muted}Press ${C.accent}/${C.muted} to search or ${C.accent}2${C.muted} for My Playlists${C.reset}`;
       rightLines.push(makeBoxLine(mainW, infoBar, mainBorder));
     }
     rightLines.push(makeBoxSep(mainW, mainBorder));
@@ -859,19 +859,19 @@ async function runTui() {
     // En-tete et colonnes strictement proportionnelles a mainInner
     const colNum = 3;
     const colDur = 6;
-    const gaps = mainInner >= 84 ? 8 : 6; // espaces entre colonnes (2 par separation)
+    const gaps = mainInner >= 84 ? 8 : 6;
     const avail = Math.max(20, mainInner - colNum - colDur - gaps);
     const colAlbum = mainInner >= 84 ? Math.floor(avail * 0.27) : 0;
     const colArtist = Math.max(10, Math.floor((avail - colAlbum) * 0.34));
     const colTitle = Math.max(10, avail - colAlbum - colArtist);
 
-    const col2Label = mainKind === 'artist' ? 'FANS' : mainKind === 'playlist' ? 'CREATEUR' : 'ARTISTE';
+    const col2Label = mainKind === 'artist' ? 'FANS' : mainKind === 'playlist' ? 'CREATOR' : 'ARTIST';
     const col3Label = mainKind === 'track' ? 'ALBUM' : '';
-    const col4Label = mainKind === 'track' ? 'DUREE' : 'TITRES';
+    const col4Label = mainKind === 'track' ? 'TIME' : 'TRACKS';
 
     const hdr =
       `${C.muted}${'#'.padStart(colNum, ' ')}  ` +
-      `${'TITRE'.padEnd(colTitle, ' ')}  ` +
+      `${'TITLE'.padEnd(colTitle, ' ')}  ` +
       `${col2Label.padEnd(colArtist, ' ')}` +
       (colAlbum ? `  ${col3Label.padEnd(colAlbum, ' ')}` : '') +
       `  ${col4Label.padStart(colDur, ' ')}${C.reset}`;
@@ -884,7 +884,7 @@ async function runTui() {
     for (let i = 0; i < visibleListRows; i++) {
       if (mainItems.length === 0) {
         const msg = i === 1
-          ? `${C.muted}  Tape ${C.accent}/${C.muted} pour rechercher — ou appuie sur ${C.accent}f${C.muted} pour Flow.`
+          ? `${C.muted}  Press ${C.accent}/${C.muted} to search — or press ${C.accent}f${C.muted} to start Flow.`
           : '';
         rightLines.push(makeBoxLine(mainW, msg, mainBorder));
         continue;
@@ -946,7 +946,7 @@ async function runTui() {
     // ------------------------------------------------------------------
     // 4. Footer ferme sur 4 cotes (4 lignes strictes)
     // ------------------------------------------------------------------
-    const keys = '[Spc] Play  [n/p] Suiv/Prec  [+/-] Vol  [s] Shuf  [r] Rep  [f] Flow  [/] Search  [Tab] Type  [h/l] Zone  [w] App  [q] Quit';
+    const keys = '[Spc] Play  [n/p] Next/Prev  [+/-] Vol  [s] Shuf  [r] Rep  [f] Flow  [/] Search  [Tab] Filter  [h/l] Focus  [w] App  [q] Quit';
     screen.push(makeBoxTop(cols, '', C.border));
     screen.push(makeBoxLine(cols, `${C.accent}> ${C.white}${truncate(feedback, cols - 6)}${C.reset}`, C.border));
     screen.push(makeBoxLine(cols, `${C.muted}${truncate(keys, cols - 4)}${C.reset}`, C.border));
@@ -975,7 +975,7 @@ async function runTui() {
     } catch {
       bridgeOnline = false;
       if (!autoStartedBackground && spawnDeezerBackground()) {
-        feedback = 'Demarrage automatique de Deezer en arriere-plan...';
+        feedback = 'Starting Deezer automatically in the background...';
       }
     }
     render();
@@ -984,9 +984,9 @@ async function runTui() {
   async function sendControl(action, label) {
     try {
       const res = await bridgeRequest('POST', '/control', { action });
-      feedback = res.ok ? label : `Erreur: ${res.error || 'echec'}`;
+      feedback = res.ok ? label : `Error: ${res.error || 'failed'}`;
     } catch {
-      feedback = 'Deezer injoignable.';
+      feedback = 'Deezer unreachable.';
     }
     await poll();
   }
@@ -1001,7 +1001,7 @@ async function runTui() {
       if (page.items.length > 0) {
         mainItems.push(...page.items);
         mainNextUrl = page.next;
-        feedback = `${mainItems.length} elements charges${mainNextUrl ? ' (suite disponible en descendant)' : ' (tout charge)'}`;
+        feedback = `${mainItems.length} items loaded${mainNextUrl ? ' (scroll down for more)' : ' (all loaded)'}`;
       } else {
         mainNextUrl = null;
       }
@@ -1017,7 +1017,7 @@ async function runTui() {
     const typeObj = SEARCH_TYPES[searchTypeIdx];
     activeView = 'search';
     focusArea = 'main';
-    feedback = `Recherche ${typeObj.label.toLowerCase()} "${q}"...`;
+    feedback = `Searching ${typeObj.label.toLowerCase()} for "${q}"...`;
     render();
     try {
       const page = await searchDeezerPage(typeObj.id, q, 30);
@@ -1025,14 +1025,14 @@ async function runTui() {
       mainItems = page.items;
       mainNextUrl = page.next;
       mainTotalCount = page.total;
-      mainTitle = `RECHERCHE: ${q.toUpperCase()}`;
+      mainTitle = `SEARCH: ${q.toUpperCase()}`;
       mainSelected = 0;
       mainScroll = 0;
       feedback = page.items.length > 0
-        ? `${page.items.length}${page.next ? '+' : ''} resultats (${typeObj.label}) — Haut/Bas + Entree`
-        : `Aucun resultat pour "${q}"`;
+        ? `${page.items.length}${page.next ? '+' : ''} results (${typeObj.label}) - Up/Down + Enter`
+        : `No results for "${q}"`;
     } catch (err) {
-      feedback = `Erreur recherche: ${err.message}`;
+      feedback = `Search error: ${err.message}`;
     }
     render();
   }
@@ -1046,10 +1046,9 @@ async function runTui() {
     mainNextUrl = null;
     mainTotalCount = null;
     mainTitle = `PLAYLIST: ${(pl.title || '').toUpperCase()}`;
-    feedback = `Chargement des titres de "${pl.title}"...`;
+    feedback = `Loading tracks from "${pl.title}"...`;
     render();
 
-    // 1. Essayer l'API publique (chargement progressif par lots de 40)
     if (pl.id !== 'loved') {
       try {
         const page = await fetchPublicCollectionPage('playlist', pl.id, 40);
@@ -1060,14 +1059,13 @@ async function runTui() {
           mainTotalCount = page.total;
           mainSelected = 0;
           mainScroll = 0;
-          feedback = `${page.items.length}${page.next ? '+' : ''} titres dans "${pl.title}" — Entree pour jouer, Shift+P pour tout lancer`;
+          feedback = `${page.items.length}${page.next ? '+' : ''} tracks in "${pl.title}" - Enter to play, Shift+P to play all`;
           render();
           return;
         }
       } catch {}
     }
 
-    // 2. Coups de coeur ou playlist privee : lire la vraie liste depuis Deezer Desktop
     try {
       const res = await bridgeRequest('GET', `/playlist-tracks?id=${encodeURIComponent(pl.id)}`);
       if (res && res.ok && Array.isArray(res.tracks) && res.tracks.length > 0) {
@@ -1076,13 +1074,13 @@ async function runTui() {
         mainNextUrl = null;
         mainSelected = 0;
         mainScroll = 0;
-        feedback = `${res.tracks.length} titres charges dans "${pl.title}" — Entree pour jouer un titre`;
+        feedback = `${res.tracks.length} tracks loaded from "${pl.title}" - Enter to play`;
         render();
         return;
       }
     } catch {}
 
-    feedback = `Impossible de lire les titres de "${pl.title}" (Shift+P pour la lancer directement).`;
+    feedback = `Could not load tracks for "${pl.title}" (press Shift+P to play directly).`;
     render();
   }
 
@@ -1095,7 +1093,7 @@ async function runTui() {
         const k = `${(item.title || '').toLowerCase().trim()}|${(item.artist?.name || '').toLowerCase().trim()}`;
         coverUrlByTrackKey.set(k, item.album.cover_medium || item.album.cover);
       }
-      feedback = `Lancement de "${item.title}"...`;
+      feedback = `Playing "${item.title}"...`;
       render();
       try {
         let res;
@@ -1108,16 +1106,15 @@ async function runTui() {
             title: item.title
           });
         }
-        feedback = res.ok ? `Lecture: ${item.title} - ${item.artist?.name || ''}` : `Erreur: ${res.error || 'echec'}`;
+        feedback = res.ok ? `Now playing: ${item.title} - ${item.artist?.name || ''}` : `Error: ${res.error || 'failed'}`;
       } catch {
-        feedback = 'Deezer injoignable.';
+        feedback = 'Deezer unreachable.';
       }
       setTimeout(poll, 1100);
       return;
     }
 
-    // Drill-down sur Album, Artiste ou Playlist -> charger ses titres progressivement !
-    feedback = `Chargement des titres de "${item.title || item.name}"...`;
+    feedback = `Loading tracks from "${item.title || item.name}"...`;
     render();
     try {
       const page = await fetchPublicCollectionPage(mainKind, item.id, 40);
@@ -1129,12 +1126,12 @@ async function runTui() {
         mainTotalCount = page.total;
         mainSelected = 0;
         mainScroll = 0;
-        feedback = `${page.items.length}${page.next ? '+' : ''} titres charges — Entree pour lancer la lecture`;
+        feedback = `${page.items.length}${page.next ? '+' : ''} tracks loaded - Enter to play`;
       } else {
-        feedback = 'Aucun titre public trouve.';
+        feedback = 'No public tracks found.';
       }
     } catch (err) {
-      feedback = `Erreur chargement: ${err.message}`;
+      feedback = `Load error: ${err.message}`;
     }
     render();
   }
@@ -1176,7 +1173,7 @@ async function runTui() {
     if (inputMode === 'search') {
       if (key && key.name === 'escape') {
         inputMode = 'normal';
-        feedback = 'Recherche annulee.';
+        feedback = 'Search cancelled.';
         render();
         return;
       }
@@ -1208,7 +1205,7 @@ async function runTui() {
     if (str === '/') {
       inputMode = 'search';
       searchQuery = '';
-      feedback = 'Tape ta recherche (Tab pour changer Titres/Albums/Artistes/Playlists)...';
+      feedback = 'Type your query (Tab to switch Tracks/Albums/Artists/Playlists)...';
       render();
       return;
     }
@@ -1216,7 +1213,7 @@ async function runTui() {
       if (activeView === 'search') {
         searchTypeIdx = (searchTypeIdx + 1) % SEARCH_TYPES.length;
         if (searchQuery.trim()) await runSearch(searchQuery.trim());
-        else { feedback = `Filtre recherche: ${SEARCH_TYPES[searchTypeIdx].label}`; render(); }
+        else { feedback = `Search filter: ${SEARCH_TYPES[searchTypeIdx].label}`; render(); }
       } else {
         focusArea = focusArea === 'sidebar' ? 'main' : 'sidebar';
         render();
@@ -1230,7 +1227,7 @@ async function runTui() {
       if (!playlistsLoaded) await loadUserPlaylists();
       if ((process.stdout.columns || 110) < 96) {
         mainKind = 'playlist';
-        mainTitle = 'MES PLAYLISTS';
+        mainTitle = 'MY PLAYLISTS';
         mainItems = userPlaylists;
         mainSelected = 0;
         mainScroll = 0;
@@ -1238,40 +1235,40 @@ async function runTui() {
       render();
       return;
     }
-    if (str === 'h' || (key && key.name === 'left' && focusArea === 'main' && (process.stdout.columns || 110) >= 96 && str === 'h')) {
+    if (str === 'h') {
       if ((process.stdout.columns || 110) >= 96) { focusArea = 'sidebar'; render(); }
       return;
     }
     if (str === 'l') { focusArea = 'main'; render(); return; }
     if (str === ' ') { await sendControl('play-pause', 'Play / Pause'); return; }
-    if (str === 'n' || (key && key.name === 'right')) { await sendControl('next', 'Titre suivant'); return; }
+    if (str === 'n' || (key && key.name === 'right')) { await sendControl('next', 'Next track'); return; }
     if (str === 'p' || (key && key.name === 'left')) {
       if (focusArea === 'sidebar' && str === 'p') {
         await loadUserPlaylists();
-        feedback = `${userPlaylists.length} playlists rafraichies.`;
+        feedback = `${userPlaylists.length} playlists refreshed.`;
         render();
       } else {
-        await sendControl('prev', 'Titre precedent');
+        await sendControl('prev', 'Previous track');
       }
       return;
     }
     if (str === '+' || str === '=') { await sendControl('vol-up', 'Volume +'); return; }
     if (str === '-') { await sendControl('vol-down', 'Volume -'); return; }
-    if (str === 's') { await sendControl('shuffle', 'Shuffle bascule'); return; }
-    if (str === 'r') { await sendControl('repeat', 'Mode Repeat change'); return; }
+    if (str === 's') { await sendControl('shuffle', 'Shuffle toggled'); return; }
+    if (str === 'r') { await sendControl('repeat', 'Repeat mode cycled'); return; }
     if (str === 'w') {
       try {
         const res = await bridgeRequest('POST', '/toggle-window', {});
-        feedback = res.ok ? (res.visible ? 'Fenetre Deezer affichee.' : 'Fenetre Deezer masquee.') : 'Erreur.';
-      } catch { feedback = 'Deezer injoignable.'; }
+        feedback = res.ok ? (res.visible ? 'Deezer window shown.' : 'Deezer window hidden.') : 'Error.';
+      } catch { feedback = 'Deezer unreachable.'; }
       render();
       return;
     }
     if (str === 'f') {
       try {
         const res = await bridgeRequest('POST', '/flow', {});
-        feedback = res.ok ? 'Flow lance !' : 'Erreur lancement Flow';
-      } catch { feedback = 'Deezer injoignable.'; }
+        feedback = res.ok ? 'Flow started.' : 'Failed to start Flow.';
+      } catch { feedback = 'Deezer unreachable.'; }
       setTimeout(poll, 700);
       return;
     }
@@ -1279,8 +1276,8 @@ async function runTui() {
       const pl = userPlaylists[sidebarSelected];
       try {
         await bridgeRequest('POST', '/play-playlist', { playlistId: pl.id });
-        feedback = `Lecture complete de "${pl.title}" lancee.`;
-      } catch { feedback = 'Erreur lancement playlist.'; }
+        feedback = `Playing full playlist "${pl.title}".`;
+      } catch { feedback = 'Failed to start playlist.'; }
       setTimeout(poll, 900);
       return;
     }
