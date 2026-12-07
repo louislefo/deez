@@ -8,6 +8,10 @@ Modern retro terminal client (**TUI**) for **Deezer Desktop**.
 
 `deez_` runs entirely in your terminal while using your installed **Deezer Desktop** app silently in the background as the official audio engine (full tracks, HiFi/FLAC, your account, playlists, Favorites, and Flow).
 
+<p align="center">
+  <img src="assets/preview.jpg" alt="deez_ Terminal UI Preview" width="100%" />
+</p>
+
 ## Features
 
 - **Full-Screen Adaptive TUI (`deez`)**:

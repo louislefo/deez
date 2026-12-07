@@ -140,7 +140,7 @@ export function renderFrame(state, onCoverLoaded) {
     const logoRow2 = `${p2}█▄▀ ${p3}██▄ ${p3}██▄ ${p2}█▄▄ ${p1}▄▄▄${C.reset}`;
 
     const rightRow1 = `${statusPill}   ${viewTabs}`;
-    const gap1 = Math.max(2, (cols - 4) - visibleLen(logoRow1) - visibleLen(rightRow1) - visibleLen(clock) - 2);
+    const gap1 = Math.max(1, (cols - 4) - visibleLen(logoRow1) - 3 - visibleLen(rightRow1) - visibleLen(clock));
     const line1 = `${logoRow1}   ${rightRow1}${' '.repeat(gap1)}${clock}`;
 
     const subTag = `${C.darkMuted}TERMINAL MUSIC ENGINE${C.reset}`;
