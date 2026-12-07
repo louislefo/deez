@@ -32,8 +32,8 @@ const C = {
   reset: '\x1b[0m',
   bold: '\x1b[1m',
   dim: '\x1b[2m',
-  border: '\x1b[38;2;54;82;72m',
-  borderHi: '\x1b[38;2;72;156;122m',
+  border: '\x1b[38;2;74;110;96m',
+  borderHi: '\x1b[38;2;92;204;156m',
   accent: '\x1b[38;2;50;255;154m',
   accentSoft: '\x1b[38;2;130;245;190m',
   cyan: '\x1b[38;2;78;220;255m',
@@ -84,9 +84,72 @@ function truncate(str, max) {
 }
 
 function padEndVisible(str, width) {
-  const len = visibleLen(str);
-  if (len >= width) return str;
-  return str + ' '.repeat(width - len);
+  return fitVisible(str, width);
+}
+
+// Tronque ET complete une chaine contenant des codes ANSI pour garantir EXACTEMENT `width` colonnes visibles
+function fitVisible(str, width) {
+  if (width <= 0) return '';
+  const input = String(str || '');
+  let out = '';
+  let vis = 0;
+  let i = 0;
+  let hadAnsi = false;
+
+  while (i < input.length) {
+    if (input[i] === '\x1b' && input[i + 1] === '[') {
+      const mIdx = input.indexOf('m', i + 2);
+      if (mIdx !== -1) {
+        out += input.slice(i, mIdx + 1);
+        hadAnsi = true;
+        i = mIdx + 1;
+        continue;
+      }
+    }
+    const cp = input.codePointAt(i);
+    const charLen = cp > 0xffff ? 2 : 1;
+    // Ignorer les emojis / symboles double-largeur qui decalent les bordures
+    if ((cp >= 0x1f000 && cp <= 0x1faff) || (cp >= 0x2600 && cp <= 0x27bf) || cp === 0xfe0f || cp === 0x200d) {
+      i += charLen;
+      continue;
+    }
+    if (vis >= width) break;
+    out += input.slice(i, i + charLen);
+    vis++;
+    i += charLen;
+  }
+
+  if (vis < width) {
+    out += ' '.repeat(width - vis);
+  }
+  if (hadAnsi) {
+    out += C.reset;
+  }
+  return out;
+}
+
+function makeBoxTop(width, title, borderColor) {
+  const inner = Math.max(0, width - 2);
+  if (!title) {
+    return `${borderColor}╭${'─'.repeat(inner)}╮${C.reset}`;
+  }
+  const maxTitle = Math.max(0, inner - 2);
+  const clipped = visibleLen(title) > maxTitle ? fitVisible(title, maxTitle) : title;
+  const rem = Math.max(0, inner - 1 - visibleLen(clipped));
+  return `${borderColor}╭─${C.reset}${clipped}${borderColor}${'─'.repeat(rem)}╮${C.reset}`;
+}
+
+function makeBoxSep(width, borderColor) {
+  return `${borderColor}├${'─'.repeat(Math.max(0, width - 2))}┤${C.reset}`;
+}
+
+function makeBoxBottom(width, borderColor) {
+  return `${borderColor}╰${'─'.repeat(Math.max(0, width - 2))}╯${C.reset}`;
+}
+
+function makeBoxLine(width, content, borderColor) {
+  const inner = Math.max(0, width - 4);
+  return `${borderColor}│${C.reset} ${fitVisible(content, inner)} ${borderColor}│${C.reset}`;
 }
 
 function fmtSec(sec) {
@@ -633,20 +696,22 @@ async function runTui() {
   }
 
   function render() {
-    const cols = Math.max(72, process.stdout.columns || 110);
-    const rows = Math.max(22, process.stdout.rows || 32);
-    const useSidebar = cols >= 96;
-    const sidebarW = useSidebar ? Math.max(24, Math.floor(cols * 0.22)) : 0;
+    const cols = Math.max(44, process.stdout.columns || 110);
+    const rows = Math.max(16, process.stdout.rows || 32);
+    const useSidebar = cols >= 96 && rows >= 20;
+    const compactNowPlaying = rows < 24 || cols < 76;
+    const sidebarW = useSidebar ? Math.max(24, Math.min(36, Math.floor(cols * 0.22))) : 0;
     const mainW = useSidebar ? (cols - sidebarW - 1) : cols;
-    const mainInner = mainW - 4;
-    const sideInner = useSidebar ? (sidebarW - 4) : 0;
+    const mainInner = Math.max(10, mainW - 4);
+    const sideInner = useSidebar ? Math.max(10, sidebarW - 4) : 0;
 
     const np = (bridgeOnline && latestStatus) ? extractNowPlaying(latestStatus) : null;
-    const coverGraphic = getCoverGraphicForNowPlaying(latestStatus, np, () => render());
+    const showCover = !compactNowPlaying && mainInner >= COVER_COLS + 30;
+    const coverGraphic = showCover ? getCoverGraphicForNowPlaying(latestStatus, np, () => render()) : null;
     const coverLines = coverGraphic ? makeBlankCoverLines() : makePlaceholderCover();
 
     // ------------------------------------------------------------------
-    // 1. Barre superieure plein ecran (Header Retro-Moderne)
+    // 1. Barre superieure plein ecran (3 lignes strictes)
     // ------------------------------------------------------------------
     const statusPill = bridgeOnline
       ? `${C.pillPlayBg}${C.accent}${C.bold} ONLINE ${C.reset}`
@@ -655,20 +720,22 @@ async function runTui() {
       activeView === 'search' ? `${C.tabActiveBg}${C.white}${C.bold} 1:RECHERCHE ${C.reset}` : `${C.muted} 1:RECHERCHE ${C.reset}`,
       activeView === 'playlists' ? `${C.tabActiveBg}${C.white}${C.bold} 2:PLAYLISTS ${C.reset}` : `${C.muted} 2:PLAYLISTS ${C.reset}`
     ].join(' ');
-    const brand = `${C.purple}${C.bold}deez_${C.reset}  ${statusPill}   ${viewTabs}`;
-    const clock = `${C.muted}${new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}${C.reset}`;
-    const topGap = Math.max(1, cols - 4 - visibleLen(brand) - visibleLen(clock));
+    const brand = `${C.purple}${C.bold}deez_${C.reset}  ${statusPill}${cols >= 68 ? '   ' + viewTabs : ''}`;
+    const clock = cols >= 58 ? `${C.muted}${new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}${C.reset}` : '';
+    const headerInner = cols - 4;
+    const topGap = Math.max(1, headerInner - visibleLen(brand) - visibleLen(clock));
+    const headerContent = clock ? (brand + ' '.repeat(topGap) + clock) : brand;
 
     const screen = [];
-    screen.push(`${C.borderHi}╭${'─'.repeat(cols - 2)}╮${C.reset}`);
-    screen.push(`${C.borderHi}│${C.reset} ${brand}${' '.repeat(topGap)}${clock} ${C.borderHi}│${C.reset}`);
-    screen.push(`${C.borderHi}╰${'─'.repeat(cols - 2)}╯${C.reset}`);
+    screen.push(makeBoxTop(cols, '', C.borderHi));
+    screen.push(makeBoxLine(cols, headerContent, C.borderHi));
+    screen.push(makeBoxBottom(cols, C.borderHi));
 
-    // Hauteur disponible pour le corps (entre header 3 lignes et footer 3 lignes)
-    const bodyHeight = Math.max(14, rows - 6);
+    // Hauteur exacte du corps : rows - 3 (header) - 4 (footer ferme sur 4 cotes)
+    const bodyHeight = Math.max(9, rows - 7);
 
     // ------------------------------------------------------------------
-    // 2. Panneau Gauche : Sidebar Playlists (si terminal >= 96 cols)
+    // 2. Panneau Gauche : Sidebar Playlists (hauteur exacte = bodyHeight)
     // ------------------------------------------------------------------
     const leftLines = [];
     if (useSidebar) {
@@ -676,95 +743,92 @@ async function runTui() {
       const sbTitle = focusArea === 'sidebar'
         ? `${C.accent}${C.bold} MES PLAYLISTS ${C.reset}`
         : `${C.white}${C.bold} MES PLAYLISTS ${C.reset}`;
-      const sbTopRem = Math.max(0, sidebarW - 3 - visibleLen(sbTitle));
-      leftLines.push(`${sbBorder}╭─${C.reset}${sbTitle}${sbBorder}${'─'.repeat(sbTopRem)}╮${C.reset}`);
+      leftLines.push(makeBoxTop(sidebarW, sbTitle, sbBorder));
 
-      const maxPlRows = Math.max(4, bodyHeight - 4);
+      const maxPlRows = Math.max(1, bodyHeight - 4);
       if (sidebarSelected < sidebarScroll) sidebarScroll = sidebarSelected;
       if (sidebarSelected >= sidebarScroll + maxPlRows) sidebarScroll = sidebarSelected - maxPlRows + 1;
 
-      if (userPlaylists.length === 0) {
-        leftLines.push(`${sbBorder}│${C.reset} ${padEndVisible(`${C.muted}Chargement...`, sideInner)}${C.reset} ${sbBorder}│${C.reset}`);
-        for (let i = 1; i < maxPlRows; i++) {
-          leftLines.push(`${sbBorder}│${C.reset} ${' '.repeat(sideInner)} ${sbBorder}│${C.reset}`);
+      for (let i = 0; i < maxPlRows; i++) {
+        if (userPlaylists.length === 0) {
+          leftLines.push(makeBoxLine(sidebarW, i === 0 ? `${C.muted}Chargement...${C.reset}` : '', sbBorder));
+          continue;
         }
-      } else {
-        for (let i = 0; i < maxPlRows; i++) {
-          const idx = sidebarScroll + i;
-          const pl = userPlaylists[idx];
-          if (!pl) {
-            leftLines.push(`${sbBorder}│${C.reset} ${' '.repeat(sideInner)} ${sbBorder}│${C.reset}`);
-            continue;
-          }
-          const isSel = idx === sidebarSelected;
-          const prefix = pl.id === 'loved' ? '* ' : '> ';
-          const txt = truncate(prefix + pl.title, sideInner);
-          if (isSel && focusArea === 'sidebar') {
-            leftLines.push(`${sbBorder}│${C.reset} ${C.selBg}${C.accent}${C.bold}${padEndVisible(txt, sideInner)}${C.reset} ${sbBorder}│${C.reset}`);
-          } else if (isSel) {
-            leftLines.push(`${sbBorder}│${C.reset} ${C.selSidebarBg}${C.cyan}${padEndVisible(txt, sideInner)}${C.reset} ${sbBorder}│${C.reset}`);
-          } else {
-            leftLines.push(`${sbBorder}│${C.reset} ${C.white}${padEndVisible(txt, sideInner)}${C.reset} ${sbBorder}│${C.reset}`);
-          }
+        const idx = sidebarScroll + i;
+        const pl = userPlaylists[idx];
+        if (!pl) {
+          leftLines.push(makeBoxLine(sidebarW, '', sbBorder));
+          continue;
+        }
+        const isSel = idx === sidebarSelected;
+        const prefix = pl.id === 'loved' ? '* ' : '> ';
+        const txt = truncate(prefix + pl.title, sideInner);
+        if (isSel && focusArea === 'sidebar') {
+          leftLines.push(makeBoxLine(sidebarW, `${C.selBg}${C.accent}${C.bold}${txt.padEnd(sideInner, ' ')}${C.reset}`, sbBorder));
+        } else if (isSel) {
+          leftLines.push(makeBoxLine(sidebarW, `${C.selSidebarBg}${C.cyan}${txt.padEnd(sideInner, ' ')}${C.reset}`, sbBorder));
+        } else {
+          leftLines.push(makeBoxLine(sidebarW, `${C.white}${txt}${C.reset}`, sbBorder));
         }
       }
 
-      leftLines.push(`${sbBorder}├${'─'.repeat(sidebarW - 2)}┤${C.reset}`);
-      const sbHint = truncate('[h/l] Focus  [p] Rafraichir', sideInner);
-      leftLines.push(`${sbBorder}│${C.reset} ${C.muted}${padEndVisible(sbHint, sideInner)}${C.reset} ${sbBorder}│${C.reset}`);
-      leftLines.push(`${sbBorder}╰${'─'.repeat(sidebarW - 2)}╯${C.reset}`);
+      leftLines.push(makeBoxSep(sidebarW, sbBorder));
+      leftLines.push(makeBoxLine(sidebarW, `${C.muted}${truncate('[h/l] Zone  [p] Refresh', sideInner)}${C.reset}`, sbBorder));
+      leftLines.push(makeBoxBottom(sidebarW, sbBorder));
     }
 
     // ------------------------------------------------------------------
-    // 3. Panneau Droit : Now Playing (haut) + Liste/Recherche (bas)
+    // 3. Panneau Droit : Now Playing + Liste/Recherche (hauteur exacte = bodyHeight)
     // ------------------------------------------------------------------
     const rightLines = [];
     const mainBorder = focusArea === 'main' ? C.borderHi : C.border;
 
-    // 3A. Boite Now Playing (10 lignes : top + 8 lignes cover + bottom)
+    // 3A. Boite Now Playing (10 lignes normal, ou 5 lignes compact)
     const npTitleTag = `${C.accent}${C.bold} NOW PLAYING ${C.reset}`;
-    const npTopRem = Math.max(0, mainW - 3 - visibleLen(npTitleTag));
-    rightLines.push(`${C.borderHi}╭─${C.reset}${npTitleTag}${C.borderHi}${'─'.repeat(npTopRem)}╮${C.reset}`);
+    rightLines.push(makeBoxTop(mainW, npTitleTag, C.borderHi));
 
-    const infoW = Math.max(28, mainInner - COVER_COLS - 3);
+    const npRows = showCover ? COVER_ROWS : 3;
+    const infoW = showCover ? Math.max(20, mainInner - COVER_COLS - 3) : mainInner;
     const infoLines = [];
+
     if (bridgeOnline && latestStatus && np) {
       const badge = np.playing
         ? `${C.pillPlayBg}${C.accent}${C.bold} PLAYING ${C.reset}`
         : `${C.pillPauseBg}${C.amber}${C.bold} PAUSED  ${C.reset}`;
-      const eq = buildRetroEqualizer(np.playing, eqTick, Math.min(16, Math.max(8, Math.floor(infoW * 0.22))));
+      const eq = buildRetroEqualizer(np.playing, eqTick, Math.min(14, Math.max(6, Math.floor(infoW * 0.18))));
       const repeatLabel = np.repeatMode === 2 ? 'ONE' : np.repeatMode === 1 ? 'ALL' : 'OFF';
-      const pills = `${C.muted}SHUF ${np.shuffle ? C.accent + 'ON' : C.muted + 'OFF'}  ${C.muted}REP ${np.repeatMode > 0 ? C.accent + repeatLabel : C.muted + repeatLabel}${C.reset}`;
+      const pills = infoW >= 42
+        ? `${C.muted}SHUF ${np.shuffle ? C.accent + 'ON' : C.muted + 'OFF'}  ${C.muted}REP ${np.repeatMode > 0 ? C.accent + repeatLabel : C.muted + repeatLabel}${C.reset}`
+        : '';
 
-      const row0Left = `${badge}   ${eq}`;
+      const row0Left = `${badge}  ${eq}`;
       const row0Gap = Math.max(1, infoW - visibleLen(row0Left) - visibleLen(pills));
-      infoLines.push(row0Left + ' '.repeat(row0Gap) + pills);
-      infoLines.push('');
-      infoLines.push(`${C.white}${C.bold}${truncate(np.title, infoW)}${C.reset}`);
-      infoLines.push(`${C.cyan}${truncate(np.artist || 'Artiste inconnu', Math.floor(infoW * 0.55))}${C.reset}${np.album ? C.muted + '  //  ' + truncate(np.album, Math.floor(infoW * 0.38)) + C.reset : ''}`);
-      infoLines.push('');
-      const barW = Math.max(16, infoW - 15);
-      infoLines.push(`${C.white}${fmtSec(np.elapsed)}${C.reset}  ${buildProgressBar(np.elapsed, np.duration, barW)}  ${C.muted}${fmtSec(np.duration)}${C.reset}`);
-      infoLines.push('');
-      infoLines.push(`${C.darkMuted}AUDIO: FLAC/HI-FI (Deezer Engine)   |   127.0.0.1:47321${C.reset}`);
+      const row0 = pills ? (row0Left + ' '.repeat(row0Gap) + pills) : row0Left;
+      const titleLine = `${C.white}${C.bold}${truncate(np.title, infoW)}${C.reset}`;
+      const artistLine = `${C.cyan}${truncate(np.artist || 'Artiste inconnu', Math.floor(infoW * 0.52))}${C.reset}${np.album && infoW >= 44 ? C.muted + '  //  ' + truncate(np.album, Math.floor(infoW * 0.36)) + C.reset : ''}`;
+      const barW = Math.max(10, infoW - 15);
+      const progLine = `${C.white}${fmtSec(np.elapsed)}${C.reset}  ${buildProgressBar(np.elapsed, np.duration, barW)}  ${C.muted}${fmtSec(np.duration)}${C.reset}`;
+
+      if (showCover) {
+        infoLines.push(row0, '', titleLine, artistLine, '', progLine, '', `${C.darkMuted}${truncate('AUDIO: FLAC/HI-FI (Deezer Engine)  |  127.0.0.1:47321', infoW)}${C.reset}`);
+      } else {
+        infoLines.push(row0, `${titleLine}  ${C.muted}- ${C.cyan}${truncate(np.artist || '', 24)}${C.reset}`, progLine);
+      }
     } else {
       infoLines.push(`${C.red}${C.bold}DEMARRAGE DE DEEZER EN ARRIERE-PLAN...${C.reset}`);
-      infoLines.push('');
-      infoLines.push(`${C.muted}Connexion automatique au pont local 127.0.0.1:47321${C.reset}`);
+      infoLines.push(`${C.muted}Connexion automatique sur 127.0.0.1:47321${C.reset}`);
       infoLines.push(`${C.darkMuted}Patiente 2 a 3 secondes...${C.reset}`);
-      infoLines.push('');
-      infoLines.push('');
-      infoLines.push('');
-      infoLines.push('');
     }
 
-    for (let i = 0; i < COVER_ROWS; i++) {
-      const content = `${coverLines[i]}   ${padEndVisible(infoLines[i] || '', infoW)}`;
-      rightLines.push(`${C.borderHi}│${C.reset} ${padEndVisible(content, mainInner)} ${C.borderHi}│${C.reset}`);
+    for (let i = 0; i < npRows; i++) {
+      const content = showCover
+        ? `${coverLines[i]}   ${fitVisible(infoLines[i] || '', infoW)}`
+        : (infoLines[i] || '');
+      rightLines.push(makeBoxLine(mainW, content, C.borderHi));
     }
-    rightLines.push(`${C.borderHi}╰${'─'.repeat(mainW - 2)}╯${C.reset}`);
+    rightLines.push(makeBoxBottom(mainW, C.borderHi));
 
-    // 3B. Boite Contenu Principal (remplit tout le reste de la hauteur !)
+    // 3B. Boite Contenu Principal (remplit exactement le reste de bodyHeight)
     const listBoxHeight = Math.max(6, bodyHeight - rightLines.length);
     const filterTabs = SEARCH_TYPES.map((t, i) =>
       i === searchTypeIdx
@@ -773,105 +837,103 @@ async function runTui() {
     ).join(' ');
 
     const boxTitle = activeView === 'search'
-      ? `${C.white}${C.bold} ${mainTitle} ${C.reset} ${filterTabs}`
-      : `${C.amber}${C.bold} ${mainTitle} ${C.reset}`;
-    const boxTopRem = Math.max(0, mainW - 3 - visibleLen(boxTitle));
-    rightLines.push(`${mainBorder}╭─${C.reset}${boxTitle}${mainBorder}${'─'.repeat(boxTopRem)}╮${C.reset}`);
+      ? `${C.white}${C.bold} ${truncate(mainTitle, Math.max(10, mainInner - 42))} ${C.reset} ${filterTabs}`
+      : `${C.amber}${C.bold} ${truncate(mainTitle, mainInner - 4)} ${C.reset}`;
+    rightLines.push(makeBoxTop(mainW, boxTitle, mainBorder));
 
-    // Ligne barre de recherche
+    // Ligne barre de recherche / compteur
     if (inputMode === 'search') {
-      const prompt = `${C.accent}${C.bold}SEARCH > ${C.white}${truncate(searchQuery, mainInner - 28)}${C.accent}_${C.reset}  ${C.muted}(Entree | Echap)${C.reset}`;
-      rightLines.push(`${mainBorder}│${C.reset} ${padEndVisible(prompt, mainInner)} ${mainBorder}│${C.reset}`);
+      const prompt = `${C.accent}${C.bold}SEARCH > ${C.white}${truncate(searchQuery, Math.max(8, mainInner - 28))}${C.accent}_${C.reset}  ${C.muted}(Entree | Echap)${C.reset}`;
+      rightLines.push(makeBoxLine(mainW, prompt, mainBorder));
     } else {
       const countInfo = mainItems.length > 0
-        ? `${mainSelected + 1}/${mainItems.length}${mainNextUrl ? '+' : ''}${mainLoadingMore ? ' (chargement...)' : ''}`
+        ? `${mainSelected + 1}/${mainItems.length}${mainNextUrl ? '+' : ''}${mainLoadingMore ? ' (...)' : ''}`
         : '0';
       const infoBar = mainItems.length > 0
-        ? `${C.muted}${searchQuery ? 'Filtre: ' + C.white + truncate(searchQuery, 24) + C.muted + '  |  ' : ''}Elements: ${C.accent}${countInfo}${C.muted}   [PgUp/PgDn] Defiler  [Tab] Type  [/] Chercher${C.reset}`
-        : `${C.muted}Appuie sur ${C.accent}/${C.muted} pour chercher (Titres, Albums, Artistes, Playlists) ou ${C.accent}2${C.muted} pour tes Playlists${C.reset}`;
-      rightLines.push(`${mainBorder}│${C.reset} ${padEndVisible(infoBar, mainInner)} ${mainBorder}│${C.reset}`);
+        ? `${C.muted}${searchQuery ? 'Filtre: ' + C.white + truncate(searchQuery, 20) + C.muted + ' | ' : ''}Elements: ${C.accent}${countInfo}${C.muted}  [PgUp/PgDn]  [Tab] Type  [/] Chercher${C.reset}`
+        : `${C.muted}Appuie sur ${C.accent}/${C.muted} pour chercher ou ${C.accent}2${C.muted} pour tes Playlists${C.reset}`;
+      rightLines.push(makeBoxLine(mainW, infoBar, mainBorder));
     }
-    rightLines.push(`${mainBorder}├${'─'.repeat(mainW - 2)}┤${C.reset}`);
+    rightLines.push(makeBoxSep(mainW, mainBorder));
 
-    // En-tete du tableau
-    const colNum = 4;
-    const colDur = 7;
-    const colAlbum = mainInner >= 84 ? Math.floor((mainInner - colNum - colDur - 8) * 0.28) : 0;
-    const colArtist = Math.max(14, Math.floor((mainInner - colNum - colDur - colAlbum - 8) * 0.34));
-    const colTitle = Math.max(16, mainInner - colNum - colDur - colArtist - (colAlbum ? colAlbum + 2 : 0) - 6);
+    // En-tete et colonnes strictement proportionnelles a mainInner
+    const colNum = 3;
+    const colDur = 6;
+    const gaps = mainInner >= 84 ? 8 : 6; // espaces entre colonnes (2 par separation)
+    const avail = Math.max(20, mainInner - colNum - colDur - gaps);
+    const colAlbum = mainInner >= 84 ? Math.floor(avail * 0.27) : 0;
+    const colArtist = Math.max(10, Math.floor((avail - colAlbum) * 0.34));
+    const colTitle = Math.max(10, avail - colAlbum - colArtist);
 
     const col2Label = mainKind === 'artist' ? 'FANS' : mainKind === 'playlist' ? 'CREATEUR' : 'ARTISTE';
     const col3Label = mainKind === 'track' ? 'ALBUM' : '';
     const col4Label = mainKind === 'track' ? 'DUREE' : 'TITRES';
 
     const hdr =
-      `${C.muted}${'#'.padStart(2, ' ')}  ` +
+      `${C.muted}${'#'.padStart(colNum, ' ')}  ` +
       `${'TITRE'.padEnd(colTitle, ' ')}  ` +
       `${col2Label.padEnd(colArtist, ' ')}` +
       (colAlbum ? `  ${col3Label.padEnd(colAlbum, ' ')}` : '') +
       `  ${col4Label.padStart(colDur, ' ')}${C.reset}`;
-    rightLines.push(`${mainBorder}│${C.reset} ${padEndVisible(hdr, mainInner)} ${mainBorder}│${C.reset}`);
+    rightLines.push(makeBoxLine(mainW, hdr, mainBorder));
 
-    const visibleListRows = Math.max(2, listBoxHeight - 5);
+    const visibleListRows = Math.max(1, listBoxHeight - 5);
     if (mainSelected < mainScroll) mainScroll = mainSelected;
     if (mainSelected >= mainScroll + visibleListRows) mainScroll = mainSelected - visibleListRows + 1;
 
-    if (mainItems.length === 0) {
-      for (let i = 0; i < visibleListRows; i++) {
+    for (let i = 0; i < visibleListRows; i++) {
+      if (mainItems.length === 0) {
         const msg = i === 1
-          ? `${C.muted}   Tape ${C.accent}/${C.muted} pour rechercher un titre, album, artiste ou playlist — ou appuie sur ${C.accent}f${C.muted} pour Flow.`
+          ? `${C.muted}  Tape ${C.accent}/${C.muted} pour rechercher — ou appuie sur ${C.accent}f${C.muted} pour Flow.`
           : '';
-        rightLines.push(`${mainBorder}│${C.reset} ${padEndVisible(msg, mainInner)} ${mainBorder}│${C.reset}`);
+        rightLines.push(makeBoxLine(mainW, msg, mainBorder));
+        continue;
       }
-    } else {
-      for (let i = 0; i < visibleListRows; i++) {
-        const idx = mainScroll + i;
-        const item = mainItems[idx];
-        if (!item) {
-          rightLines.push(`${mainBorder}│${C.reset} ${' '.repeat(mainInner)} ${mainBorder}│${C.reset}`);
-          continue;
-        }
-        const isSel = idx === mainSelected && focusArea === 'main';
-        const num = String(idx + 1).padStart(2, ' ');
-        const tTitle = truncate(item.title || item.name || '?', colTitle).padEnd(colTitle, ' ');
-        let tCol2 = '';
-        let tCol3 = '';
-        let tCol4 = '';
+      const idx = mainScroll + i;
+      const item = mainItems[idx];
+      if (!item) {
+        rightLines.push(makeBoxLine(mainW, '', mainBorder));
+        continue;
+      }
+      const isSel = idx === mainSelected && focusArea === 'main';
+      const num = String(idx + 1).padStart(colNum, ' ');
+      const tTitle = truncate(item.title || item.name || '?', colTitle).padEnd(colTitle, ' ');
+      let tCol2 = '';
+      let tCol3 = '';
+      let tCol4 = '';
 
-        if (mainKind === 'track') {
-          tCol2 = truncate(item.artist?.name || '?', colArtist).padEnd(colArtist, ' ');
-          tCol3 = colAlbum ? truncate(item.album?.title || '', colAlbum).padEnd(colAlbum, ' ') : '';
-          const durStr = typeof item.duration === 'number' ? fmtSec(item.duration) : (item.durationText || '--:--');
-          tCol4 = durStr.padStart(colDur, ' ');
-        } else if (mainKind === 'album') {
-          tCol2 = truncate(item.artist?.name || '?', colArtist).padEnd(colArtist, ' ');
-          tCol3 = colAlbum ? ' '.repeat(colAlbum) : '';
-          tCol4 = String(item.nb_tracks || '').padStart(colDur, ' ');
-        } else if (mainKind === 'artist') {
-          tCol2 = truncate(item.nb_fan ? `${item.nb_fan} fans` : '', colArtist).padEnd(colArtist, ' ');
-          tCol3 = colAlbum ? ' '.repeat(colAlbum) : '';
-          tCol4 = String(item.nb_album ? `${item.nb_album} alb` : '').padStart(colDur, ' ');
-        } else {
-          tCol2 = truncate(item.user?.name || 'Deezer', colArtist).padEnd(colArtist, ' ');
-          tCol3 = colAlbum ? ' '.repeat(colAlbum) : '';
-          tCol4 = String(item.nb_tracks || item.nbTracks || '').padStart(colDur, ' ');
-        }
+      if (mainKind === 'track') {
+        tCol2 = truncate(item.artist?.name || '?', colArtist).padEnd(colArtist, ' ');
+        tCol3 = colAlbum ? truncate(item.album?.title || '', colAlbum).padEnd(colAlbum, ' ') : '';
+        const durStr = typeof item.duration === 'number' ? fmtSec(item.duration) : (item.durationText || '--:--');
+        tCol4 = durStr.padStart(colDur, ' ');
+      } else if (mainKind === 'album') {
+        tCol2 = truncate(item.artist?.name || '?', colArtist).padEnd(colArtist, ' ');
+        tCol3 = colAlbum ? ' '.repeat(colAlbum) : '';
+        tCol4 = String(item.nb_tracks || '').padStart(colDur, ' ');
+      } else if (mainKind === 'artist') {
+        tCol2 = truncate(item.nb_fan ? `${item.nb_fan} fans` : '', colArtist).padEnd(colArtist, ' ');
+        tCol3 = colAlbum ? ' '.repeat(colAlbum) : '';
+        tCol4 = String(item.nb_album ? `${item.nb_album}a` : '').padStart(colDur, ' ');
+      } else {
+        tCol2 = truncate(item.user?.name || 'Deezer', colArtist).padEnd(colArtist, ' ');
+        tCol3 = colAlbum ? ' '.repeat(colAlbum) : '';
+        tCol4 = String(item.nb_tracks || item.nbTracks || '').padStart(colDur, ' ');
+      }
 
-        const midPart = colAlbum ? `  ${tCol3}` : '';
-        if (isSel) {
-          const line = `${C.selBg}${C.accent}${C.bold}${num}  ${C.white}${tTitle}  ${C.accentSoft}${tCol2}${C.muted}${midPart}  ${C.amber}${tCol4}${C.reset}`;
-          rightLines.push(`${mainBorder}│${C.reset} ${padEndVisible(line, mainInner)} ${mainBorder}│${C.reset}`);
-        } else {
-          const line = `${C.darkMuted}${num}  ${C.white}${tTitle}  ${C.cyan}${tCol2}${C.muted}${midPart}  ${C.muted}${tCol4}${C.reset}`;
-          rightLines.push(`${mainBorder}│${C.reset} ${padEndVisible(line, mainInner)} ${mainBorder}│${C.reset}`);
-        }
+      const midPart = colAlbum ? `  ${tCol3}` : '';
+      if (isSel) {
+        const line = `${C.selBg}${C.accent}${C.bold}${num}  ${C.white}${tTitle}  ${C.accentSoft}${tCol2}${C.muted}${midPart}  ${C.amber}${tCol4}${C.reset}`;
+        rightLines.push(makeBoxLine(mainW, line, mainBorder));
+      } else {
+        const line = `${C.darkMuted}${num}  ${C.white}${tTitle}  ${C.cyan}${tCol2}${C.muted}${midPart}  ${C.muted}${tCol4}${C.reset}`;
+        rightLines.push(makeBoxLine(mainW, line, mainBorder));
       }
     }
-    rightLines.push(`${mainBorder}╰${'─'.repeat(mainW - 2)}╯${C.reset}`);
+    rightLines.push(makeBoxBottom(mainW, mainBorder));
 
-    // Fusionner gauche + droite ligne par ligne
-    const maxBody = Math.max(leftLines.length, rightLines.length);
-    for (let i = 0; i < maxBody; i++) {
+    // Fusionner gauche + droite sur exactement bodyHeight lignes
+    for (let i = 0; i < bodyHeight; i++) {
       if (useSidebar) {
         const l = leftLines[i] || ' '.repeat(sidebarW);
         const r = rightLines[i] || ' '.repeat(mainW);
@@ -882,21 +944,18 @@ async function runTui() {
     }
 
     // ------------------------------------------------------------------
-    // 4. Footer plein ecran (Raccourcis + Feedback)
+    // 4. Footer ferme sur 4 cotes (4 lignes strictes)
     // ------------------------------------------------------------------
-    const keys = truncate(
-      '[Spc] Play/Pause  [n/p] Suiv/Prec  [+/-] Vol  [s] Shuf  [r] Rep  [f] Flow  [/] Search  [Tab] Type  [h/l] Zone  [w] App  [q] Quit',
-      cols - 4
-    );
-    screen.push(`${C.border}╭${'─'.repeat(cols - 2)}╮${C.reset}`);
-    screen.push(`${C.border}│${C.reset} ${C.accent}> ${C.white}${padEndVisible(truncate(feedback, cols - 6), cols - 6)}${C.reset} ${C.border}│${C.reset}`);
-    screen.push(`${C.border}│${C.reset} ${C.muted}${padEndVisible(keys, cols - 4)}${C.reset} ${C.border}│${C.reset}`);
+    const keys = '[Spc] Play  [n/p] Suiv/Prec  [+/-] Vol  [s] Shuf  [r] Rep  [f] Flow  [/] Search  [Tab] Type  [h/l] Zone  [w] App  [q] Quit';
+    screen.push(makeBoxTop(cols, '', C.border));
+    screen.push(makeBoxLine(cols, `${C.accent}> ${C.white}${truncate(feedback, cols - 6)}${C.reset}`, C.border));
+    screen.push(makeBoxLine(cols, `${C.muted}${truncate(keys, cols - 4)}${C.reset}`, C.border));
+    screen.push(makeBoxBottom(cols, C.border));
 
     const frameLines = screen.slice(0, rows).map((l) => l + '\x1b[K');
     let frame = C.home + frameLines.join('\n') + C.clearToEnd;
 
-    if (coverGraphic) {
-      // Position exacte de la pochette : ligne 5 (apres 3 lignes header + 1 top box), colonne (sidebarW + 4) ou 3
+    if (coverGraphic && showCover) {
       const coverRow = 5;
       const coverCol = useSidebar ? (sidebarW + 4) : 3;
       frame += `\x1b[${coverRow};${coverCol}H${coverGraphic}\x1b[${rows};1H`;
@@ -1106,7 +1165,10 @@ async function runTui() {
   process.on('SIGHUP', () => { shutdownDeezerSync(); process.exit(0); });
   process.on('SIGBREAK', () => { shutdownDeezerSync(); process.exit(0); });
   process.on('exit', () => { if (!isShuttingDown) shutdownDeezerSync(); });
-  process.stdout.on('resize', render);
+  process.stdout.on('resize', () => {
+    process.stdout.write('\x1b[2J' + C.home);
+    render();
+  });
 
   process.stdin.on('keypress', async (str, key) => {
     if (key && key.ctrl && key.name === 'c') { cleanup(); return; }
