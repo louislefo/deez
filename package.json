@@ -5,6 +5,11 @@
   "license": "MIT",
   "type": "module",
   "description": "deez_ - Modern retro terminal client (TUI) for Deezer Desktop",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/louislefo/deez.git"
+  },
+  "homepage": "https://github.com/louislefo/deez#readme",
   "keywords": [
     "deezer",
     "cli",

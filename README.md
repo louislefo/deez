@@ -45,8 +45,22 @@ It pairs a lightweight Node.js TUI with a minimal localhost-only bridge (`127.0.
 
 ## Quick Start
 
+### One-Line Install (Windows PowerShell)
+
 ```powershell
-git clone https://github.com/<your-username>/deez.git
+irm https://raw.githubusercontent.com/louislefo/deez/main/install.ps1 | iex
+```
+
+Or via `npm` directly from GitHub:
+
+```powershell
+npm install -g github:louislefo/deez; deez setup
+```
+
+### From Source
+
+```powershell
+git clone https://github.com/louislefo/deez.git
 cd deez
 npm install
 npm install -g .
