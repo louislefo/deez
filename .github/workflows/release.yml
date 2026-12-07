@@ -22,14 +22,11 @@ jobs:
         with:
           node-version: 22
           cache: npm
+      - name: Upgrade npm for OIDC Trusted Publishing
+        run: npm install -g npm@latest
       - run: npm ci
       - run: npm run check
-      - name: Semantic Release
-        uses: cycjimmy/semantic-release-action@v4
-        with:
-          extra_plugins: |
-            @semantic-release/changelog
-            @semantic-release/git
+      - name: Run semantic-release
+        run: npx -y -p semantic-release@25 -p @semantic-release/changelog -p @semantic-release/git semantic-release
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
