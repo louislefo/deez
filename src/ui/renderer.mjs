@@ -1,5 +1,6 @@
 import { extractNowPlaying } from '../api/bridge-client.mjs';
 import { BRIDGE_HOST, BRIDGE_PORT } from '../config/constants.mjs';
+import { getMemoryStats } from '../config/memory.mjs';
 import { C } from './theme.mjs';
 import {
   visibleLen,
@@ -124,9 +125,18 @@ export function renderFrame(state, onCoverLoaded) {
     state.activeView === 'search' ? `${C.tabActiveBg}${C.white}${C.bold} 1:SEARCH ${C.reset}` : `${C.muted} 1:SEARCH ${C.reset}`,
     state.activeView === 'playlists' ? `${C.tabActiveBg}${C.white}${C.bold} 2:PLAYLISTS ${C.reset}` : `${C.muted} 2:PLAYLISTS ${C.reset}`
   ].join(' ');
-  const clock = cols >= 58
+  const mem = getMemoryStats();
+  const memText = cols >= 96
+    ? `${C.muted}RAM ${C.cyan}${mem.cliMb}M${mem.engineMb > 0 ? C.muted + '+' + C.amber + mem.engineMb + 'M' : ''}${C.reset}`
+    : cols >= 74
+      ? `${C.muted}RAM ${C.cyan}${mem.totalMb}M${C.reset}`
+      : '';
+  const clockOnly = cols >= 58
     ? `${C.muted}${new Date().toLocaleTimeString('en-US', { hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit' })}${C.reset}`
     : '';
+  const clock = memText && clockOnly
+    ? `${memText}  ${C.darkMuted}|${C.reset}  ${clockOnly}`
+    : clockOnly;
 
   const screen = [];
   screen.push(makeBoxTop(cols, '', C.borderHi));
