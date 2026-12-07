@@ -197,9 +197,20 @@ async function ensureBridgeReady(maxWaitMs = 12000) {
 }
 
 // ============================================================================
-// API Publique Deezer (Recherche avancee : Titres / Albums / Artistes / Playlists)
+// API Publique Deezer (Pagination progressive sans limite fixe)
 // ============================================================================
-async function searchDeezer(type, query) {
+async function fetchDeezerPage(url) {
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  const json = await res.json();
+  return {
+    items: Array.isArray(json.data) ? json.data : [],
+    next: typeof json.next === 'string' ? json.next : null,
+    total: typeof json.total === 'number' ? json.total : null
+  };
+}
+
+async function searchDeezerPage(type, query, limit = 30) {
   const endpointMap = {
     track: 'search/track',
     album: 'search/album',
@@ -207,35 +218,36 @@ async function searchDeezer(type, query) {
     playlist: 'search/playlist'
   };
   const ep = endpointMap[type] || 'search/track';
-  const url = `https://api.deezer.com/${ep}?limit=25&q=${encodeURIComponent(query)}`;
-  const res = await fetch(url);
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  const json = await res.json();
-  return Array.isArray(json.data) ? json.data : [];
+  const url = `https://api.deezer.com/${ep}?limit=${limit}&q=${encodeURIComponent(query)}`;
+  return fetchDeezerPage(url);
 }
 
-async function fetchPublicCollectionTracks(kind, id) {
+async function searchDeezer(type, query) {
+  const page = await searchDeezerPage(type, query, 25);
+  return page.items;
+}
+
+async function fetchPublicCollectionPage(kind, id, limit = 40) {
   let url = '';
-  if (kind === 'album') url = `https://api.deezer.com/album/${id}/tracks?limit=40`;
-  else if (kind === 'artist') url = `https://api.deezer.com/artist/${id}/top?limit=25`;
-  else if (kind === 'playlist') url = `https://api.deezer.com/playlist/${id}/tracks?limit=50`;
-  else return [];
-  const res = await fetch(url);
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  const json = await res.json();
-  return Array.isArray(json.data) ? json.data : [];
+  if (kind === 'album') url = `https://api.deezer.com/album/${id}/tracks?limit=${limit}`;
+  else if (kind === 'artist') url = `https://api.deezer.com/artist/${id}/top?limit=${limit}`;
+  else if (kind === 'playlist') url = `https://api.deezer.com/playlist/${id}/tracks?limit=${limit}`;
+  else return { items: [], next: null, total: 0 };
+  return fetchDeezerPage(url);
 }
 
 async function fetchUserPublicPlaylists(userId) {
   if (!userId) return [];
+  const all = [];
+  let nextUrl = `https://api.deezer.com/user/${userId}/playlists?limit=50`;
   try {
-    const res = await fetch(`https://api.deezer.com/user/${userId}/playlists?limit=30`);
-    if (!res.ok) return [];
-    const json = await res.json();
-    return Array.isArray(json.data) ? json.data : [];
-  } catch {
-    return [];
-  }
+    for (let guard = 0; guard < 10 && nextUrl; guard++) {
+      const page = await fetchDeezerPage(nextUrl);
+      all.push(...page.items);
+      nextUrl = page.next;
+    }
+  } catch {}
+  return all;
 }
 
 function extractNowPlaying(status) {
@@ -578,6 +590,9 @@ async function runTui() {
   let mainTitle = 'RECHERCHE';
   let mainSelected = 0;
   let mainScroll = 0;
+  let mainNextUrl = null;      // URL de pagination suivante (chargement progressif)
+  let mainTotalCount = null;
+  let mainLoadingMore = false;
 
   // Etat playlists utilisateur
   let userPlaylists = [];
@@ -621,7 +636,7 @@ async function runTui() {
     const cols = Math.max(72, process.stdout.columns || 110);
     const rows = Math.max(22, process.stdout.rows || 32);
     const useSidebar = cols >= 96;
-    const sidebarW = useSidebar ? Math.max(24, Math.min(30, Math.floor(cols * 0.24))) : 0;
+    const sidebarW = useSidebar ? Math.max(24, Math.floor(cols * 0.22)) : 0;
     const mainW = useSidebar ? (cols - sidebarW - 1) : cols;
     const mainInner = mainW - 4;
     const sideInner = useSidebar ? (sidebarW - 4) : 0;
@@ -768,8 +783,11 @@ async function runTui() {
       const prompt = `${C.accent}${C.bold}SEARCH > ${C.white}${truncate(searchQuery, mainInner - 28)}${C.accent}_${C.reset}  ${C.muted}(Entree | Echap)${C.reset}`;
       rightLines.push(`${mainBorder}│${C.reset} ${padEndVisible(prompt, mainInner)} ${mainBorder}│${C.reset}`);
     } else {
-      const infoBar = searchQuery
-        ? `${C.muted}Filtre: ${C.white}${truncate(searchQuery, 28)}${C.muted}  (${mainItems.length} elements)   [Tab] Type  [/] Nouvelle recherche${C.reset}`
+      const countInfo = mainItems.length > 0
+        ? `${mainSelected + 1}/${mainItems.length}${mainNextUrl ? '+' : ''}${mainLoadingMore ? ' (chargement...)' : ''}`
+        : '0';
+      const infoBar = mainItems.length > 0
+        ? `${C.muted}${searchQuery ? 'Filtre: ' + C.white + truncate(searchQuery, 24) + C.muted + '  |  ' : ''}Elements: ${C.accent}${countInfo}${C.muted}   [PgUp/PgDn] Defiler  [Tab] Type  [/] Chercher${C.reset}`
         : `${C.muted}Appuie sur ${C.accent}/${C.muted} pour chercher (Titres, Albums, Artistes, Playlists) ou ${C.accent}2${C.muted} pour tes Playlists${C.reset}`;
       rightLines.push(`${mainBorder}│${C.reset} ${padEndVisible(infoBar, mainInner)} ${mainBorder}│${C.reset}`);
     }
@@ -914,6 +932,28 @@ async function runTui() {
     await poll();
   }
 
+  async function maybeLoadMoreItems() {
+    if (!mainNextUrl || mainLoadingMore) return;
+    if (mainSelected < mainItems.length - 8) return;
+    mainLoadingMore = true;
+    render();
+    try {
+      const page = await fetchDeezerPage(mainNextUrl);
+      if (page.items.length > 0) {
+        mainItems.push(...page.items);
+        mainNextUrl = page.next;
+        feedback = `${mainItems.length} elements charges${mainNextUrl ? ' (suite disponible en descendant)' : ' (tout charge)'}`;
+      } else {
+        mainNextUrl = null;
+      }
+    } catch {
+      mainNextUrl = null;
+    } finally {
+      mainLoadingMore = false;
+      render();
+    }
+  }
+
   async function runSearch(q) {
     const typeObj = SEARCH_TYPES[searchTypeIdx];
     activeView = 'search';
@@ -921,14 +961,16 @@ async function runTui() {
     feedback = `Recherche ${typeObj.label.toLowerCase()} "${q}"...`;
     render();
     try {
-      const items = await searchDeezer(typeObj.id, q);
+      const page = await searchDeezerPage(typeObj.id, q, 30);
       mainKind = typeObj.id;
-      mainItems = items;
+      mainItems = page.items;
+      mainNextUrl = page.next;
+      mainTotalCount = page.total;
       mainTitle = `RECHERCHE: ${q.toUpperCase()}`;
       mainSelected = 0;
       mainScroll = 0;
-      feedback = items.length > 0
-        ? `${items.length} resultats (${typeObj.label}) — Haut/Bas + Entree`
+      feedback = page.items.length > 0
+        ? `${page.items.length}${page.next ? '+' : ''} resultats (${typeObj.label}) — Haut/Bas + Entree`
         : `Aucun resultat pour "${q}"`;
     } catch (err) {
       feedback = `Erreur recherche: ${err.message}`;
@@ -942,20 +984,24 @@ async function runTui() {
     activeView = 'playlists';
     focusArea = 'main';
     activePlaylistId = pl.id;
+    mainNextUrl = null;
+    mainTotalCount = null;
     mainTitle = `PLAYLIST: ${(pl.title || '').toUpperCase()}`;
     feedback = `Chargement des titres de "${pl.title}"...`;
     render();
 
-    // 1. Essayer l'API publique (rapide pour les playlists publiques)
+    // 1. Essayer l'API publique (chargement progressif par lots de 40)
     if (pl.id !== 'loved') {
       try {
-        const tracks = await fetchPublicCollectionTracks('playlist', pl.id);
-        if (tracks.length > 0) {
+        const page = await fetchPublicCollectionPage('playlist', pl.id, 40);
+        if (page.items.length > 0) {
           mainKind = 'track';
-          mainItems = tracks;
+          mainItems = page.items;
+          mainNextUrl = page.next;
+          mainTotalCount = page.total;
           mainSelected = 0;
           mainScroll = 0;
-          feedback = `${tracks.length} titres dans "${pl.title}" — Entree pour jouer, Shift+P pour tout lancer`;
+          feedback = `${page.items.length}${page.next ? '+' : ''} titres dans "${pl.title}" — Entree pour jouer, Shift+P pour tout lancer`;
           render();
           return;
         }
@@ -968,6 +1014,7 @@ async function runTui() {
       if (res && res.ok && Array.isArray(res.tracks) && res.tracks.length > 0) {
         mainKind = 'track';
         mainItems = res.tracks;
+        mainNextUrl = null;
         mainSelected = 0;
         mainScroll = 0;
         feedback = `${res.tracks.length} titres charges dans "${pl.title}" — Entree pour jouer un titre`;
@@ -1010,18 +1057,20 @@ async function runTui() {
       return;
     }
 
-    // Drill-down sur Album, Artiste ou Playlist -> charger ses titres !
+    // Drill-down sur Album, Artiste ou Playlist -> charger ses titres progressivement !
     feedback = `Chargement des titres de "${item.title || item.name}"...`;
     render();
     try {
-      const tracks = await fetchPublicCollectionTracks(mainKind, item.id);
-      if (tracks.length > 0) {
+      const page = await fetchPublicCollectionPage(mainKind, item.id, 40);
+      if (page.items.length > 0) {
         mainTitle = `${mainKind.toUpperCase()}: ${(item.title || item.name || '').toUpperCase()}`;
         mainKind = 'track';
-        mainItems = tracks;
+        mainItems = page.items;
+        mainNextUrl = page.next;
+        mainTotalCount = page.total;
         mainSelected = 0;
         mainScroll = 0;
-        feedback = `${tracks.length} titres charges — Entree pour lancer la lecture`;
+        feedback = `${page.items.length}${page.next ? '+' : ''} titres charges — Entree pour lancer la lecture`;
       } else {
         feedback = 'Aucun titre public trouve.';
       }
@@ -1176,18 +1225,38 @@ async function runTui() {
 
     if (key && key.name === 'up') {
       if (focusArea === 'sidebar' && userPlaylists.length > 0) {
-        sidebarSelected = (sidebarSelected - 1 + userPlaylists.length) % userPlaylists.length;
+        sidebarSelected = Math.max(0, sidebarSelected - 1);
       } else if (mainItems.length > 0) {
-        mainSelected = (mainSelected - 1 + mainItems.length) % mainItems.length;
+        mainSelected = Math.max(0, mainSelected - 1);
       }
       render();
       return;
     }
     if (key && key.name === 'down') {
       if (focusArea === 'sidebar' && userPlaylists.length > 0) {
-        sidebarSelected = (sidebarSelected + 1) % userPlaylists.length;
+        sidebarSelected = Math.min(userPlaylists.length - 1, sidebarSelected + 1);
       } else if (mainItems.length > 0) {
-        mainSelected = (mainSelected + 1) % mainItems.length;
+        mainSelected = Math.min(mainItems.length - 1, mainSelected + 1);
+        maybeLoadMoreItems();
+      }
+      render();
+      return;
+    }
+    if (key && key.name === 'pageup') {
+      if (focusArea === 'sidebar' && userPlaylists.length > 0) {
+        sidebarSelected = Math.max(0, sidebarSelected - 10);
+      } else if (mainItems.length > 0) {
+        mainSelected = Math.max(0, mainSelected - 10);
+      }
+      render();
+      return;
+    }
+    if (key && key.name === 'pagedown') {
+      if (focusArea === 'sidebar' && userPlaylists.length > 0) {
+        sidebarSelected = Math.min(userPlaylists.length - 1, sidebarSelected + 10);
+      } else if (mainItems.length > 0) {
+        mainSelected = Math.min(mainItems.length - 1, mainSelected + 10);
+        maybeLoadMoreItems();
       }
       render();
       return;
