@@ -39,7 +39,8 @@ export function renderFrame(state, onCoverLoaded) {
   const coverGraphic = showCover ? getCoverGraphicForNowPlaying(state.latestStatus, np, onCoverLoaded) : null;
   const coverLines = coverGraphic ? makeBlankCoverLines() : makePlaceholderCover();
 
-  // 1. Header (3 rows)
+  // 1. Header (4 rows with compact 2-line pixel-art DEEZ_ logo, or 3 rows on narrow terminals)
+  const usePixelBrand = cols >= 70 && rows >= 18;
   const statusPill = state.bridgeOnline
     ? `${C.pillPlayBg}${C.accent}${C.bold} ONLINE ${C.reset}`
     : `${C.pillPauseBg}${C.red}${C.bold} CONNECTING ${C.reset}`;
@@ -47,19 +48,41 @@ export function renderFrame(state, onCoverLoaded) {
     state.activeView === 'search' ? `${C.tabActiveBg}${C.white}${C.bold} 1:SEARCH ${C.reset}` : `${C.muted} 1:SEARCH ${C.reset}`,
     state.activeView === 'playlists' ? `${C.tabActiveBg}${C.white}${C.bold} 2:PLAYLISTS ${C.reset}` : `${C.muted} 2:PLAYLISTS ${C.reset}`
   ].join(' ');
-  const brand = `${C.purple}${C.bold}deez_${C.reset}  ${statusPill}${cols >= 68 ? '   ' + viewTabs : ''}`;
   const clock = cols >= 58
     ? `${C.muted}${new Date().toLocaleTimeString('en-US', { hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit' })}${C.reset}`
     : '';
-  const topGap = Math.max(1, (cols - 4) - visibleLen(brand) - visibleLen(clock));
-  const headerContent = clock ? (brand + ' '.repeat(topGap) + clock) : brand;
 
   const screen = [];
   screen.push(makeBoxTop(cols, '', C.borderHi));
-  screen.push(makeBoxLine(cols, headerContent, C.borderHi));
+
+  if (usePixelBrand) {
+    const p1 = '\x1b[38;2;204;118;255m';
+    const p2 = '\x1b[38;2;168;56;255m';
+    const p3 = '\x1b[38;2;136;28;235m';
+    const p4 = '\x1b[38;2;218;88;255m';
+    const logoRow1 = `${p1}█▀▄ ${p2}█▀▀ ${p2}█▀▀ ${p4}▀▀█    ${C.reset}`;
+    const logoRow2 = `${p2}█▄▀ ${p3}██▄ ${p3}██▄ ${p2}█▄▄ ${p1}▄▄▄${C.reset}`;
+
+    const rightRow1 = `${statusPill}   ${viewTabs}`;
+    const gap1 = Math.max(2, (cols - 4) - visibleLen(logoRow1) - visibleLen(rightRow1) - visibleLen(clock) - 2);
+    const line1 = `${logoRow1}   ${rightRow1}${' '.repeat(gap1)}${clock}`;
+
+    const subTag = `${C.darkMuted}TERMINAL MUSIC ENGINE${C.reset}`;
+    const gap2 = Math.max(2, (cols - 4) - visibleLen(logoRow2) - visibleLen(subTag));
+    const line2 = `${logoRow2}${' '.repeat(gap2)}${subTag}`;
+
+    screen.push(makeBoxLine(cols, line1, C.borderHi));
+    screen.push(makeBoxLine(cols, line2, C.borderHi));
+  } else {
+    const brand = `${C.purple}${C.bold}deez_${C.reset}  ${statusPill}${cols >= 68 ? '   ' + viewTabs : ''}`;
+    const topGap = Math.max(1, (cols - 4) - visibleLen(brand) - visibleLen(clock));
+    const headerContent = clock ? (brand + ' '.repeat(topGap) + clock) : brand;
+    screen.push(makeBoxLine(cols, headerContent, C.borderHi));
+  }
   screen.push(makeBoxBottom(cols, C.borderHi));
 
-  const bodyHeight = Math.max(8, rows - 7);
+  const headerRows = screen.length;
+  const bodyHeight = Math.max(8, rows - headerRows - 4);
 
   // 2. Left Sidebar: My Playlists
   const leftLines = [];
@@ -287,7 +310,7 @@ export function renderFrame(state, onCoverLoaded) {
   }
 
   if (coverGraphic && showCover) {
-    const coverRow = 5;
+    const coverRow = headerRows + 2;
     const coverCol = useSidebar ? (sidebarW + 4) : 3;
     frame += `\x1b[${coverRow};${coverCol}H${coverGraphic}`;
   }
