@@ -1,0 +1,32 @@
+/* Regles globales appliquees a TOUS les themes (Normal, Hyper Light, Terminal) */
+
+/* 1. Masquer les fleches de navigation (< >) en haut a gauche */
+html[data-cux-hide-nav-arrows="true"] [data-cux-hidden-nav="true"],
+html[data-cux-hide-nav-arrows="true"] #page_topbar [data-testid*="history"],
+html[data-cux-hide-nav-arrows="true"] #page_topbar [data-testid*="back"],
+html[data-cux-hide-nav-arrows="true"] #page_topbar [data-testid*="forward"],
+html[data-cux-hide-nav-arrows="true"] #page_sidebar [data-testid*="history"],
+html[data-cux-hide-nav-arrows="true"] #page_sidebar [data-testid*="back"],
+html[data-cux-hide-nav-arrows="true"] #page_sidebar [data-testid*="forward"],
+html[data-cux-hide-nav-arrows="true"] header [data-testid*="back"],
+html[data-cux-hide-nav-arrows="true"] header [data-testid*="forward"],
+html[data-cux-hide-nav-arrows="true"] .topbar-action-history,
+html[data-cux-hide-nav-arrows="true"] .nav-history {
+  display: none !important;
+}
+
+/* 2. Masquer les notifications (cloche + badge + popover) */
+html[data-cux-hide-notifications="true"] [data-cux-hidden-notif="true"],
+html[data-cux-hide-notifications="true"] [data-testid*="notification" i],
+html[data-cux-hide-notifications="true"] [data-testid*="notif" i],
+html[data-cux-hide-notifications="true"] button[aria-label*="Notification" i],
+html[data-cux-hide-notifications="true"] [aria-label*="Notification" i],
+html[data-cux-hide-notifications="true"] .topbar-notification,
+html[data-cux-hide-notifications="true"] .notification-btn {
+  display: none !important;
+}
+
+/* 3. Accueil minimal : ne garder que Ecoutes recemment, Flow et Mixes inspires par */
+html[data-cux-minimal-home="true"] [data-cux-home-hide="true"] {
+  display: none !important;
+}

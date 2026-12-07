@@ -1,0 +1,136 @@
+/* ==========================================================================
+   THEME: HYPER LIGHT (Le moins d'elements possible, barre du bas intacte)
+   ========================================================================== */
+
+html[data-cux-theme="hyper-light"] {
+  --background-primary: var(--cux-bg);
+  --background-secondary: var(--cux-surface);
+  --background-contrast: var(--cux-surface);
+  --color-background-primary: var(--cux-bg);
+  --color-background-secondary: var(--cux-surface);
+  --color-background-contrast: var(--cux-surface);
+  --color-background-elevation: var(--cux-surface);
+  --text-primary: var(--cux-text);
+  --text-secondary: var(--cux-text-muted);
+  --color-text-primary: var(--cux-text);
+  --color-text-secondary: var(--cux-text-muted);
+  --color-accent: var(--cux-accent);
+  --divider-primary: var(--cux-border);
+  --color-divider-primary: var(--cux-border);
+}
+
+html[data-cux-theme="hyper-light"],
+html[data-cux-theme="hyper-light"] body,
+html[data-cux-theme="hyper-light"] #dzr-app,
+html[data-cux-theme="hyper-light"] #page_content,
+html[data-cux-theme="hyper-light"] main {
+  background: var(--cux-bg) !important;
+  color: var(--cux-text) !important;
+  font-family: var(--cux-font) !important;
+}
+
+/* Topbar minimaliste */
+html[data-cux-theme="hyper-light"] #page_topbar,
+html[data-cux-theme="hyper-light"] header {
+  background: var(--cux-bg) !important;
+  border-bottom: 1px solid var(--cux-border) !important;
+  box-shadow: none !important;
+}
+
+/* Sidebar fine et epuree */
+html[data-cux-theme="hyper-light"] #page_sidebar,
+html[data-cux-theme="hyper-light"] aside {
+  background: var(--cux-surface) !important;
+  border-right: 1px solid var(--cux-border) !important;
+  width: var(--cux-sidebar-width) !important;
+  min-width: var(--cux-sidebar-width) !important;
+}
+
+/* Mode Ultra Zen : masquer completement la sidebar */
+html[data-cux-theme="hyper-light"][data-cux-hide-sidebar="true"] #page_sidebar,
+html[data-cux-theme="hyper-light"][data-cux-hide-sidebar="true"] aside {
+  display: none !important;
+}
+
+/* Masquer les liens secondaires de la sidebar (podcasts, explorer, radios, promos...) */
+html[data-cux-theme="hyper-light"][data-cux-minimal-nav="true"] [data-cux-nonessential-nav="true"] {
+  display: none !important;
+}
+
+/* Masquer le profil/extra dans la topbar pour garder uniquement la recherche */
+html[data-cux-theme="hyper-light"][data-cux-minimal-topbar="true"] [data-cux-topbar-extra="true"] {
+  display: none !important;
+}
+
+/* Typographie nette et sans bruit */
+html[data-cux-theme="hyper-light"] h1,
+html[data-cux-theme="hyper-light"] h2,
+html[data-cux-theme="hyper-light"] h3,
+html[data-cux-theme="hyper-light"] p,
+html[data-cux-theme="hyper-light"] span,
+html[data-cux-theme="hyper-light"] a,
+html[data-cux-theme="hyper-light"] button {
+  font-family: var(--cux-font) !important;
+}
+
+html[data-cux-theme="hyper-light"] a,
+html[data-cux-theme="hyper-light"] h1,
+html[data-cux-theme="hyper-light"] h2,
+html[data-cux-theme="hyper-light"] h3 {
+  color: var(--cux-text) !important;
+}
+
+/* Barre de recherche discrete */
+html[data-cux-theme="hyper-light"] input[type="search"],
+html[data-cux-theme="hyper-light"] input[type="text"] {
+  background: var(--cux-surface) !important;
+  color: var(--cux-text) !important;
+  border: 1px solid var(--cux-border) !important;
+  border-radius: var(--cux-radius) !important;
+  box-shadow: none !important;
+}
+
+html[data-cux-theme="hyper-light"] img,
+html[data-cux-theme="hyper-light"] figure {
+  border-radius: var(--cux-radius) !important;
+}
+
+/* Barre de lecture du bas : 100% preservee en position et toujours visible */
+html[data-cux-theme="hyper-light"] #page_player,
+html[data-cux-theme="hyper-light"] [data-testid="player"],
+html[data-cux-theme="hyper-light"] footer {
+  background: var(--cux-surface) !important;
+  border-top: 1px solid var(--cux-border) !important;
+  box-shadow: none !important;
+  color: var(--cux-text) !important;
+}
+
+/* Option lecteur ultra minimal : masquer les boutons secondaires du lecteur (paroles, cast, qualite...) */
+html[data-cux-theme="hyper-light"][data-cux-minimal-player="true"] [data-cux-player-extra="true"] {
+  display: none !important;
+}
+
+/* Option masquer les pochettes dans le contenu pour un rendu "presque rien" */
+html[data-cux-theme="hyper-light"][data-cux-minimal-covers="true"] #page_content img[src*="dzcdn.net"],
+html[data-cux-theme="hyper-light"][data-cux-minimal-covers="true"] main img[src*="dzcdn.net"] {
+  display: none !important;
+}
+
+/* Masquage des bannieres promo, badges et elements superflus */
+html[data-cux-theme="hyper-light"][data-cux-hide-clutter="true"] [data-testid*="conversion"],
+html[data-cux-theme="hyper-light"][data-cux-hide-clutter="true"] [data-testid*="upgrade"],
+html[data-cux-theme="hyper-light"][data-cux-hide-clutter="true"] [data-testid*="banner"],
+html[data-cux-theme="hyper-light"][data-cux-hide-clutter="true"] [data-testid*="promo"],
+html[data-cux-theme="hyper-light"][data-cux-hide-clutter="true"] .conversion-banner {
+  display: none !important;
+}
+
+/* Scrollbar quasi invisible */
+html[data-cux-theme="hyper-light"] ::-webkit-scrollbar {
+  width: 4px;
+  height: 4px;
+}
+html[data-cux-theme="hyper-light"] ::-webkit-scrollbar-thumb {
+  background: var(--cux-border);
+  border-radius: 999px;
+}

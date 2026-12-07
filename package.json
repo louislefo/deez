@@ -1,0 +1,21 @@
+{
+  "name": "deez",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Deez - Client terminal moderne/retro (TUI) et personnalisation UI/UX pour Deezer Desktop",
+  "bin": {
+    "deez": "./cli/deez.mjs"
+  },
+  "scripts": {
+    "start": "node cli/deez.mjs",
+    "cli": "node cli/deez.mjs",
+    "build": "node build.mjs",
+    "watch": "node build.mjs --watch",
+    "patch": "node patch-deezer.mjs",
+    "restore": "node restore-deezer.mjs"
+  },
+  "dependencies": {
+    "jpeg-js": "^0.4.4"
+  }
+}
