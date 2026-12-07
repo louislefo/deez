@@ -9,7 +9,18 @@ export function spawnDeezerBackground() {
   const install = resolveDeezerInstallation();
   if (!install) return false;
 
-  const child = spawn(install.exePath, [HIDDEN_FLAG], {
+  const args = [
+    HIDDEN_FLAG,
+    '--disable-gpu',
+    '--disable-gpu-compositing',
+    '--disable-extensions',
+    '--disable-component-update',
+    '--disk-cache-size=10485760',
+    '--media-cache-size=10485760',
+    '--js-flags=--max-old-space-size=192'
+  ];
+
+  const child = spawn(install.exePath, args, {
     detached: true,
     stdio: 'ignore',
     windowsHide: true

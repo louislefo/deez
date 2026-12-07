@@ -514,6 +514,30 @@ export function buildBridgeSnippet() {
       win.on("show", () => { if (!keepHidden && !win.isDestroyed()) win.setSkipTaskbar(false); });
     });
 
+    // Mode economie memoire en arriere-plan : bloquer images, polices et trackers tant que la fenetre est cachee
+    external_electron_namespaceObject.app.whenReady().then(() => {
+      try {
+        const ses = external_electron_namespaceObject.session.defaultSession;
+        const blockedHosts = ["googletagmanager.com", "google-analytics.com", "doubleclick.net", "facebook.net", "sentry.io", "datadoghq.com"];
+        ses.webRequest.onBeforeRequest((details, callback) => {
+          if (!keepHidden) return callback({});
+          const rType = details.resourceType;
+          if (rType === "image" || rType === "font") {
+            return callback({ cancel: true });
+          }
+          const urlLower = (details.url || "").toLowerCase();
+          for (let i = 0; i < blockedHosts.length; i++) {
+            if (urlLower.indexOf(blockedHosts[i]) !== -1) {
+              return callback({ cancel: true });
+            }
+          }
+          callback({});
+        });
+      } catch (err) {
+        log("Memory saver hook error: " + err.message);
+      }
+    });
+
     external_electron_namespaceObject.app.on("second-instance", () => {
       keepHidden = false;
       if (mainBrowserWindow && !mainBrowserWindow.isDestroyed()) {
