@@ -1,12 +1,16 @@
-# Deez
+<p align="center">
+  <img src="assets/deez_.png" alt="deez_" width="160" />
+</p>
+
+# deez_
 
 Client terminal moderne/rétro (**TUI**) et moteur de thèmes personnalisés pour **Deezer Desktop** sur Windows.
 
 ## Fonctionnalités
 
-- **Interface Terminal plein écran adaptative (`cli/deez.mjs`)** :
+- **Interface Terminal plein écran adaptative (`deez`)** :
   - Disposition en 2 colonnes (sidebar *Mes Playlists* + panneau *Now Playing* et liste de titres).
-  - Pochette haute résolution dans le terminal (**SIXEL** sous Windows Terminal, **OSC 1337** sous VS Code).
+  - Pochette haute résolution dans le terminal (**SIXEL** sous Windows Terminal, **OSC 1337** sous VS Code) et logo `deez_` par défaut.
   - Égaliseur rétro animé pendant la lecture et barre de progression temps réel.
   - Recherche multi-filtres (**Titres**, **Albums**, **Artistes**, **Playlists**) avec navigation dans les albums/artistes/playlists.
   - Affichage complet des titres de tes playlists et de tes **Coups de cœur**.
@@ -18,24 +22,26 @@ Client terminal moderne/rétro (**TUI**) et moteur de thèmes personnalisés pou
 
 ```powershell
 npm install
+npm link
 npm run patch
 npm run build
 ```
 
 ## Utilisation
 
+Depuis n'importe quel terminal :
 ```powershell
-npm start
+deez
 ```
 
 Commandes directes :
 ```powershell
-node cli/deez.mjs status
-node cli/deez.mjs toggle
-node cli/deez.mjs next
-node cli/deez.mjs flow
-node cli/deez.mjs playlists
-node cli/deez.mjs search "Daft Punk"
+deez status
+deez toggle
+deez next
+deez flow
+deez playlists
+deez search "Daft Punk"
 ```
 
 ## Raccourcis clavier (TUI)
@@ -51,7 +57,7 @@ node cli/deez.mjs search "Daft Punk"
 - `Entrée` : Ouvrir une playlist / album / artiste ou lancer le titre sélectionné
 - `Shift + P` : Lancer toute la playlist sélectionnée
 - `w` : Afficher / masquer la fenêtre Deezer Desktop
-- `q` ou `Ctrl + C` : Quitter Deez et couper la musique
+- `q` ou `Ctrl + C` : Quitter `deez_` et couper la musique
 
 ## Restauration
 

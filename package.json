@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "description": "Deez - Client terminal moderne/retro (TUI) et personnalisation UI/UX pour Deezer Desktop",
+  "description": "deez_ - Client terminal moderne/retro (TUI) et personnalisation UI/UX pour Deezer Desktop",
   "bin": {
     "deez": "./cli/deez.mjs"
   },

@@ -4,8 +4,15 @@ import readline from 'node:readline';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
+import { fileURLToPath } from 'node:url';
 import { spawn, execFileSync } from 'node:child_process';
 import jpeg from 'jpeg-js';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const ASSETS_DIR = path.resolve(__dirname, '..', 'assets');
+const DEFAULT_LOGO_PNG = path.join(ASSETS_DIR, 'deez_.png');
+const DEFAULT_LOGO_JPG = path.join(ASSETS_DIR, 'deez_.jpg');
 
 const BRIDGE_HOST = '127.0.0.1';
 const BRIDGE_PORT = 47321;
@@ -31,6 +38,7 @@ const C = {
   accentSoft: '\x1b[38;2;130;245;190m',
   cyan: '\x1b[38;2;78;220;255m',
   amber: '\x1b[38;2;255;194;66m',
+  purple: '\x1b[38;2;168;56;255m',
   magenta: '\x1b[38;2;218;122;255m',
   red: '\x1b[38;2;255;98;108m',
   white: '\x1b[38;2;244;247;250m',
@@ -401,8 +409,28 @@ async function fetchCoverGraphic(rawUrl) {
   return seq;
 }
 
+let defaultLogoGraphic = null;
+function getDefaultLogoGraphic() {
+  if (defaultLogoGraphic !== null) return defaultLogoGraphic;
+  try {
+    if (IMAGE_PROTOCOL === 'iterm2' && fs.existsSync(DEFAULT_LOGO_PNG)) {
+      const buf = fs.readFileSync(DEFAULT_LOGO_PNG);
+      defaultLogoGraphic = `\x1b]1337;File=inline=1;size=${buf.length};width=${COVER_COLS};height=${COVER_ROWS};preserveAspectRatio=1:${buf.toString('base64')}\x07`;
+      return defaultLogoGraphic;
+    }
+    if (fs.existsSync(DEFAULT_LOGO_JPG)) {
+      const buf = fs.readFileSync(DEFAULT_LOGO_JPG);
+      const decoded = jpeg.decode(buf, { useTArray: true });
+      defaultLogoGraphic = encodeSixelFromRgba(decoded.data, decoded.width, decoded.height, SIXEL_SIZE, SIXEL_SIZE);
+      return defaultLogoGraphic;
+    }
+  } catch {}
+  defaultLogoGraphic = '';
+  return defaultLogoGraphic;
+}
+
 function getCoverGraphicForNowPlaying(status, np, onLoaded) {
-  if (!np || !np.title || np.title === 'Aucun titre en cours') return null;
+  if (!np || !np.title || np.title === 'Aucun titre en cours') return getDefaultLogoGraphic() || null;
 
   const key = `${np.title.toLowerCase().trim()}|${(np.artist || '').toLowerCase().trim()}`;
   let url = coverUrlByTrackKey.get(key) || null;
@@ -424,7 +452,7 @@ function getCoverGraphicForNowPlaying(status, np, onLoaded) {
         .then(() => { coverLoadingKeys.delete(key); onLoaded(); })
         .catch(() => { coverLoadingKeys.delete(key); });
     }
-    return null;
+    return getDefaultLogoGraphic() || null;
   }
 
   if (!coverLoadingKeys.has(key)) {
@@ -440,7 +468,7 @@ function getCoverGraphicForNowPlaying(status, np, onLoaded) {
       .then(() => { coverLoadingKeys.delete(key); onLoaded(); })
       .catch(() => { coverLoadingKeys.delete(key); });
   }
-  return null;
+  return getDefaultLogoGraphic() || null;
 }
 
 // ============================================================================
@@ -612,7 +640,7 @@ async function runTui() {
       activeView === 'search' ? `${C.tabActiveBg}${C.white}${C.bold} 1:RECHERCHE ${C.reset}` : `${C.muted} 1:RECHERCHE ${C.reset}`,
       activeView === 'playlists' ? `${C.tabActiveBg}${C.white}${C.bold} 2:PLAYLISTS ${C.reset}` : `${C.muted} 2:PLAYLISTS ${C.reset}`
     ].join(' ');
-    const brand = `${C.accent}${C.bold}DEEZ${C.reset}${C.amber}${C.bold}//TUI${C.reset}  ${statusPill}   ${viewTabs}`;
+    const brand = `${C.purple}${C.bold}deez_${C.reset}  ${statusPill}   ${viewTabs}`;
     const clock = `${C.muted}${new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}${C.reset}`;
     const topGap = Math.max(1, cols - 4 - visibleLen(brand) - visibleLen(clock));
 
@@ -1022,7 +1050,7 @@ async function runTui() {
 
   readline.emitKeypressEvents(process.stdin);
   process.stdin.setRawMode(true);
-  process.stdout.write('\x1b[2J' + C.home + C.hideCursor);
+  process.stdout.write('\x1b]0;deez_\x07\x1b[2J' + C.home + C.hideCursor);
 
   process.on('SIGINT', () => { cleanup(); });
   process.on('SIGTERM', () => { cleanup(); });
