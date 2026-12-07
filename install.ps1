@@ -7,10 +7,14 @@ if (-not (Get-Command node -ErrorAction SilentlyContinue)) {
   exit 1
 }
 
-npm install -g github:louislefo/deez
+npm install -g deez-tui 2>$null
 if ($LASTEXITCODE -ne 0) {
-  Write-Error "Failed to install deez via npm."
-  exit $LASTEXITCODE
+  Write-Host "Falling back to GitHub install..." -ForegroundColor Yellow
+  npm install -g github:louislefo/deez
+  if ($LASTEXITCODE -ne 0) {
+    Write-Error "Failed to install deez via npm."
+    exit $LASTEXITCODE
+  }
 }
 
 Write-Host "Running deez setup..." -ForegroundColor Cyan

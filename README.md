@@ -45,16 +45,16 @@ It pairs a lightweight Node.js TUI with a minimal localhost-only bridge (`127.0.
 
 ## Quick Start
 
+### Via npm (Recommended)
+
+```powershell
+npm install -g deez-tui; deez setup
+```
+
 ### One-Line Install (Windows PowerShell)
 
 ```powershell
 irm https://raw.githubusercontent.com/louislefo/deez/main/install.ps1 | iex
-```
-
-Or via `npm` directly from GitHub:
-
-```powershell
-npm install -g github:louislefo/deez; deez setup
 ```
 
 ### From Source

@@ -1,9 +1,12 @@
 {
-  "name": "deez",
+  "name": "deez-tui",
   "version": "1.0.0",
   "private": false,
   "license": "MIT",
   "type": "module",
+  "publishConfig": {
+    "access": "public"
+  },
   "description": "deez_ - Modern retro terminal client (TUI) for Deezer Desktop",
   "repository": {
     "type": "git",
@@ -37,7 +40,7 @@
     "start": "node bin/deez.mjs",
     "setup": "node bin/deez.mjs setup",
     "restore": "node bin/deez.mjs restore",
-    "check": "node --check bin/deez.mjs"
+    "check": "node scripts/check.mjs"
   },
   "dependencies": {
     "jpeg-js": "^0.4.4"
