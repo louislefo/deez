@@ -8,6 +8,7 @@ permissions:
   contents: write
   issues: write
   pull-requests: write
+  packages: write
   id-token: write
 
 jobs:
@@ -27,6 +28,27 @@ jobs:
       - run: npm ci
       - run: npm run check
       - name: Run semantic-release
+        id: semantic
         run: npx -y -p semantic-release@25 -p @semantic-release/changelog -p @semantic-release/git semantic-release
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Publish mirror to GitHub Packages (@louislefo/deez)
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          VERSION=$(node -p "require('./package.json').version")
+          echo "//npm.pkg.github.com/:_authToken=${NODE_AUTH_TOKEN}" > .npmrc
+          echo "@louislefo:registry=https://npm.pkg.github.com" >> .npmrc
+          if npm view "@louislefo/deez@${VERSION}" version --registry=https://npm.pkg.github.com >/dev/null 2>&1; then
+            echo "@louislefo/deez@${VERSION} already published on GitHub Packages."
+          else
+            node -e "
+              const fs = require('fs');
+              const pkg = JSON.parse(fs.readFileSync('package.json', 'utf8'));
+              pkg.name = '@louislefo/deez';
+              pkg.publishConfig = { registry: 'https://npm.pkg.github.com' };
+              fs.writeFileSync('package.json', JSON.stringify(pkg, null, 2) + '\n');
+            "
+            npm publish --registry=https://npm.pkg.github.com
+          fi
+          rm -f .npmrc
